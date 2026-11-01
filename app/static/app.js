@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60), s = t % 60; return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; };
 const pct = (x) => `${Math.round((x || 0) * 100)}%`;
 
-let file = null, report = null, mediaUrl = null, charts = [];
+let file = null, report = null, mediaUrl = null, charts = [], currentJob = null;
 let names = {}, spkFilter = null;
 const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
 const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
@@ -29,9 +29,16 @@ const mode = () => document.querySelector("input[name=mode]:checked").value;
 // remember the last language picked on this device (Urdu by default)
 try { const saved = localStorage.getItem("spectra-lang"); if (saved && $("#lang").querySelector(`option[value="${saved}"]`)) $("#lang").value = saved; } catch {}
 $("#lang").addEventListener("change", () => { try { localStorage.setItem("spectra-lang", $("#lang").value); } catch {} });
-function show(id) { ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id)); }
+function show(id) {
+  ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id));
+  $("#history").hidden = id !== "#upload" || !$("#history-list").children.length;
+}
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
-function fail(msg) { show("#error"); $("#error").innerHTML = `<strong>Analysis failed.</strong> ${esc(msg)} <p><button class="btn" onclick="location.reload()">Try again</button></p>`; }
+function fail(msg) {
+  show("#error");
+  $("#error").innerHTML = `<strong>Analysis failed.</strong> ${esc(msg)} <p><button class="btn" id="err-back">Back</button></p>`;
+  $("#err-back").addEventListener("click", goHome);
+}
 
 $("#go").addEventListener("click", () => {
   if (!file) return;
@@ -52,10 +59,15 @@ $("#go").addEventListener("click", () => {
 
 async function poll(id) {
   try {
+    currentJob = id;
+    if (location.hash !== `#job=${id}`) history.replaceState(null, "", `#job=${id}`);
     const r = await fetch(`/api/jobs/${id}`); const j = await r.json();
     if (!r.ok) return fail(j.detail || "Job not found");
     setProgress(0.05 + 0.95 * j.progress, j.stage);
-    if (j.status === "done") return render(j.result);
+    if (j.status === "done") {
+      if (!mediaUrl) mediaUrl = `/api/jobs/${id}/media`;
+      return render(j.result);
+    }
     if (j.status === "error") return fail(j.error);
     setTimeout(() => poll(id), 1500);
   } catch (e) { setTimeout(() => poll(id), 3000); }
@@ -71,7 +83,47 @@ $("#go-text").addEventListener("click", async () => {
   } catch (e) { fail(e.message); }
 });
 
-$("#again").addEventListener("click", () => location.reload());
+$("#again").addEventListener("click", goHome);
+
+/* --------------------------------------------------------------- history */
+function goHome() {
+  history.replaceState(null, "", location.pathname);
+  report = null; file = null; currentJob = null; input.value = "";
+  $("#drop-text").innerHTML = "<strong>Choose a video</strong> or drag it here"; $("#go").disabled = true;
+  const p = $("#player"); p.pause(); p.removeAttribute("src"); p.load();
+  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = null; $(".media-card").hidden = false;
+  show("#upload"); loadHistory(); window.scrollTo({ top: 0 });
+}
+
+function openJob(id) {
+  mediaUrl = `/api/jobs/${id}/media`;
+  show("#progress"); setProgress(0.05, "Opening saved analysis…");
+  poll(id);
+}
+
+async function loadHistory() {
+  try {
+    const r = await fetch("/api/jobs"); if (!r.ok) return;
+    const jobs = (await r.json()).jobs || [];
+    $("#history-list").innerHTML = jobs.map((j) => {
+      const when = j.created ? new Date(j.created * 1000).toLocaleString() : "";
+      const right = j.status === "done" ? `<span class="pill ${esc(j.risk_level || "none")}">${j.risk_score ?? "–"}</span>`
+        : j.status === "error" ? `<span class="muted small">failed</span>` : `<span class="muted small">${pct(j.progress || 0)}</span>`;
+      return `<button class="hist" data-id="${esc(j.id)}"><span><span class="name">${esc(j.filename || j.id)}</span><br><span class="muted small">${esc(when)}${j.duration ? " · " + fmt(j.duration) : ""}</span></span>${right}</button>`;
+    }).join("");
+    $("#history-list").querySelectorAll(".hist").forEach((b) => b.addEventListener("click", () => openJob(b.dataset.id)));
+    $("#history").hidden = !$("#upload").hidden ? !jobs.length : true;
+  } catch {}
+}
+
+// open a job from the link (#job=…) so a refresh or the Back button never loses a report
+const linked = (location.hash.match(/^#job=([0-9a-f]{12})$/) || [])[1];
+if (linked) openJob(linked); else loadHistory();
+window.addEventListener("hashchange", () => {
+  const id = (location.hash.match(/^#job=([0-9a-f]{12})$/) || [])[1];
+  if (id && id !== currentJob) openJob(id);
+});
 $("#dl").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);

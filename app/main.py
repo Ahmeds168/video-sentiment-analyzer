@@ -116,6 +116,11 @@ def create_app(analyzer_factory=None) -> FastAPI:
                           None if language == "auto" else language)
         return {"job_id": job.id, "status": job.status}
 
+    @app.get("/api/jobs")
+    def recent_jobs():
+        """Recent analyses on this server, newest first (without full reports)."""
+        return {"jobs": jobs.recent()}
+
     @app.get("/api/jobs/{job_id}")
     def job_status(job_id: str, include_result: bool = True):
         job = jobs.get(job_id)

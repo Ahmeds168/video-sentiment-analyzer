@@ -120,6 +120,10 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .thumb img { width: 112px; height: auto; border-radius: 6px; display: block; }
 .visual .fill.medium, .visual .fill.high { background: var(--high); }
 .note { font-size: 13px; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+.hist { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 8px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.hist:first-child { border-top: 0; }
+.hist:hover { background: var(--surface-2); }
+.hist .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62vw; font-size: 14px; }
 .ctx { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 4px 6px; }
 

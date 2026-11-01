@@ -45,6 +45,21 @@ def test_upload_and_poll(client, media):  # noqa: F811
     assert j["result"]["overall"]["risk_score"] > 0
     assert client.get(f"/api/jobs/{job_id}/media").status_code == 200
     assert client.get("/api/jobs/nope").status_code == 404
+    recent = client.get("/api/jobs").json()["jobs"]
+    assert recent[0]["id"] == job_id and recent[0]["status"] == "done"
+    assert recent[0]["filename"] == "clip.mp4" and recent[0]["risk_score"] is not None
+    assert "result" not in recent[0]
+
+
+def test_saved_reports_listed_after_restart(client, tmp_path):
+    results = tmp_path / "data" / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "abcdef123456.json").write_text(
+        '{"meta": {"filename": "old.mp4", "duration": 12}, "overall": {"risk_score": 40, "risk_level": "medium"}}')
+    (results / "not-a-job.json").write_text("{}")
+    jobs = client.get("/api/jobs").json()["jobs"]
+    assert [j["id"] for j in jobs] == ["abcdef123456"]
+    assert jobs[0]["filename"] == "old.mp4" and jobs[0]["risk_level"] == "medium"
 
 
 def test_text_endpoint(client):

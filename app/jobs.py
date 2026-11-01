@@ -64,6 +64,34 @@ class JobManager:
         self._pool.submit(self._run, job)
         return job
 
+    def recent(self, limit: int = 30) -> list[dict]:
+        """Jobs from this server run plus reports saved earlier, newest first (no full results)."""
+        rows: dict[str, dict] = {}
+        for f in sorted(self.s.results_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]:
+            if not re.fullmatch(r"[0-9a-f]{12}", f.stem):
+                continue
+            try:
+                r = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            m, o = r.get("meta", {}), r.get("overall", {})
+            rows[f.stem] = {"id": f.stem, "filename": m.get("filename", ""), "status": "done",
+                            "created": f.stat().st_mtime, "duration": m.get("duration"),
+                            "risk_score": o.get("risk_score"), "risk_level": o.get("risk_level"),
+                            "language": m.get("language")}
+        with self._lock:
+            live = list(self._jobs.values())
+        for j in live:
+            row = rows.get(j.id, {})
+            row.update({"id": j.id, "filename": j.filename, "status": j.status, "created": j.created,
+                        "progress": round(j.progress, 3), "stage": j.stage})
+            if j.result:
+                row.update({"risk_score": j.result["overall"].get("risk_score"),
+                            "risk_level": j.result["overall"].get("risk_level"),
+                            "duration": j.result["meta"].get("duration")})
+            rows[j.id] = row
+        return sorted(rows.values(), key=lambda r: -float(r.get("created") or 0))[:limit]
+
     def get(self, job_id: str) -> Job | None:
         if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{12}", job_id):
             return None            # ids are 12 hex chars; anything else could be a path trick
