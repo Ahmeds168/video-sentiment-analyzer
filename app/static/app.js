@@ -1,16 +1,4 @@
-/* Spectra front-end: upload, poll, render report. No build step. */
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60), s = t % 60; return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; };
-const pct = (x) => `${Math.round((x || 0) * 100)}%`;
-
-let file = null, report = null, mediaUrl = null, charts = [], currentJob = null, fromFile = false;
-let names = {}, spkFilter = null;
-const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
-const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
-const spkName = (id) => names[id] || id;
-const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span class="dot"></span>${esc(spkName(id))}</span>` : "";
-
+/* Spectra dashboard: upload, poll, history, sharing. Rendering lives in report.js. */
 /* ------------------------------------------------------------ upload UI */
 const drop = $("#drop"), input = $("#file");
 function pick(f) {
@@ -157,207 +145,6 @@ $("#dl").addEventListener("click", () => {
   a.download = (report.meta.filename || "text").replace(/\.[^.]+$/, "") + "-sentiment-report.json"; a.click();
 });
 
-/* --------------------------------------------------------------- render */
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
-
-function render(r, keep = false) {
-  report = r; show("#results");
-  if (!keep) window.scrollTo({ top: 0 });
-  const o = r.overall, m = r.meta;
-  const player = $("#player");
-  if (mediaUrl) {
-    if (!keep) { player.src = mediaUrl; player.hidden = false; }
-    player.classList.toggle("audio-only", !m.modalities?.face);
-    $("#attach").hidden = true;
-  } else if (fromFile && r.segments?.length) {
-    // report opened from a JSON file: keep the card so the original video can be attached
-    player.hidden = true; player.removeAttribute("src"); $("#attach").hidden = false;
-    player.closest(".media-card").hidden = false;
-  } else player.closest(".media-card").hidden = true;
-
-  const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
-    m.language && `<span>Language: ${esc(m.language)}${m.language_source === "chosen" ? " (chosen)" : ""}${m.translated ? " → English" : ""}</span>`,
-    m.whisper_model && `<span>Whisper: ${esc(m.whisper_model)}</span>`,
-    `<span>Mode: ${esc(m.mode)}</span>`,
-    (o.speakers || []).length && `<span>Speakers: ${o.speakers.length}</span>`, m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
-    m.modalities && `<span>Modalities: ${Object.entries(m.modalities).filter(([, v]) => v).map(([k]) => k).join(", ")}</span>`];
-  $("#meta").innerHTML = metaBits.filter(Boolean).join("");
-
-  $("#risk-num").textContent = o.risk_score;
-  $("#risk-level").textContent = o.risk_level; $("#risk-level").className = `pill ${o.risk_level}`;
-  $("#summary").textContent = o.summary;
-  $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
-  $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
-
-  if (!keep) { names = {}; spkFilter = null; }
-  renderSpeakers(o.speakers || []);
-  renderGroups(o.categories || []);
-  charts.forEach((c) => c.destroy()); charts = [];
-  if (window.Chart && r.segments.length) renderCharts(r);
-  renderDelivery(o);
-  renderTranscript(r.segments);
-}
-
-function renderGroups(cats) {
-  const groups = {};
-  cats.forEach((c) => (groups[c.group] ||= { label: c.group_label, items: [] }).items.push(c));
-  const order = ["visual", "hate", "harm", "rhetoric", "institutions", "prosocial", "context"];
-  const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
-  $("#groups").innerHTML = keys.map((g) => {
-    const items = groups[g].items.sort((a, b) => b.peak - a.peak);
-    const row = (c, hidden) => `<div class="cat${hidden ? " extra" : ""}" data-cat="${c.id}" ${hidden ? "hidden" : ""}>
-        <span class="name">${esc(c.label)}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} ${c.group === "visual" ? "range" : "seg"}</span>` : ""}</span>
-        <span class="val">${c.peak.toFixed(2)}</span>
-        <span class="track"><span class="fill ${c.severity}" style="width:${Math.max(2, c.peak * 100)}%"></span></span></div>`;
-    const visible = items.filter((c, i) => i < 6 || c.peak >= 0.35);
-    const rest = items.filter((c) => !visible.includes(c));
-    return `<div class="card ${g}"><h3>${esc(groups[g].label)}</h3>${visible.map((c) => row(c, false)).join("")}${rest.map((c) => row(c, true)).join("")}
-      ${rest.length ? `<button class="more">Show ${rest.length} more</button>` : ""}</div>`;
-  }).join("");
-  $("#groups").querySelectorAll(".cat").forEach((el) => el.addEventListener("click", () => openEvidence(el.dataset.cat)));
-  $("#groups").querySelectorAll(".more").forEach((b) => b.addEventListener("click", () => {
-    b.parentElement.querySelectorAll(".extra").forEach((x) => (x.hidden = false)); b.remove();
-  }));
-}
-
-function openEvidence(id) {
-  const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
-  $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
-  const stats = c.group === "visual"
-    ? `<p class="muted small">Average ${c.mean.toFixed(2)} · ${c.flagged_segments} time range(s) · ${pct(c.prevalence)} of sampled frames</p>`
-    : `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const vis = c.group === "visual";
-  const spans = vis && (c.intervals || []).length ? `<p class="small">Seen at: ${c.intervals.map((i) => `<a href="#" class="jump" data-t="${i.start}">${esc(i.time)}</a>`).join(", ")}</p>` : "";
-  const ev = vis ? (c.evidence.length ? `<p class="muted small">Thumbnails are blurred on purpose. Tap one to jump to that moment in the video.</p><div class="thumbs">` + c.evidence.map((e) =>
-      `<button class="thumb" data-t="${e.start}">${e.thumbnail ? `<img src="${e.thumbnail}" alt="Blurred frame at ${esc(e.time)}">` : ""}<span class="mono small">${esc(e.time)} · ${e.score.toFixed(2)}</span></button>`).join("") + `</div>`
-      : `<p class="muted">No frame scored above the low threshold.</p>`)
-    : c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
-    : `<p class="muted">No segment scored above the low threshold.</p>`;
-  const below = c.peak < (report.overall.thresholds?.medium ?? 0.55)
-    ? `<p class="note">Not flagged: this score is below the flag threshold. The moment below is shown only because it scored highest in this category.</p>` : "";
-  $("#ev-body").innerHTML = below + stats + spans + ev;
-  $("#ev-body").querySelectorAll(".ev, .thumb, .jump").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); seek(+el.dataset.t); }));
-  $("#evidence").showModal();
-}
-
-function renderCharts(r) {
-  const text = css("--text"), muted = css("--muted"), grid = css("--border"), accent = css("--accent");
-  Chart.defaults.color = muted; Chart.defaults.font.family = "Inter, system-ui, sans-serif";
-  const fused = r.overall.emotions.fused || {};
-  const labels = Object.keys(fused);
-  charts.push(new Chart($("#c-emotions"), {
-    type: "radar",
-    data: { labels, datasets: [{ data: labels.map((k) => fused[k]), backgroundColor: accent + "33", borderColor: accent, pointBackgroundColor: accent, borderWidth: 2 }] },
-    options: { plugins: { legend: { display: false } }, scales: { r: { beginAtZero: true, grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text }, ticks: { display: false } } } },
-  }));
-
-  const segs = r.segments;
-  charts.push(new Chart($("#c-timeline"), {
-    type: "line",
-    data: { labels: segs.map((s) => fmt(s.start)), datasets: [{ label: "Sentiment (−1 to +1)", data: segs.map((s) => s.valence), borderColor: accent, backgroundColor: accent + "22", fill: true, tension: 0.3, pointRadius: 2 }] },
-    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (ctx) => segs[ctx.dataIndex].text.slice(0, 90) } } },
-      scales: { y: { min: -1, max: 1, grid: { color: grid } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } },
-      onClick: (_, els) => els.length && seek(segs[els[0].index].start) },
-  }));
-
-  const det = r.overall.emotions.text_detailed || [];
-  charts.push(new Chart($("#c-detailed"), {
-    type: "bar",
-    data: { labels: det.map((d) => d.label), datasets: [{ data: det.map((d) => d.score), backgroundColor: accent, borderRadius: 4 }] },
-    options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, grid: { color: grid } }, y: { grid: { display: false } } } },
-  }));
-}
-
-function renderDelivery(o) {
-  const d = o.delivery, f = o.face, items = [];
-  if (d) {
-    items.push(["Speech rate", d.speech_rate_wpm ? `${Math.round(d.speech_rate_wpm)} wpm` : "—"]);
-    items.push(["Pitch", d.pitch_mean_hz ? `${Math.round(d.pitch_mean_hz)} Hz` : "—"]);
-    items.push(["Pitch variability", d.pitch_variability_hz ? `±${Math.round(d.pitch_variability_hz)} Hz` : "—"]);
-    items.push(["Raised voice", pct(d.raised_voice_ratio)]);
-    items.push(["Pauses", pct(d.pause_ratio)]);
-    const v = d.vocal_emotions && Object.entries(d.vocal_emotions).filter(([k]) => k !== "neutral").sort((a, b) => b[1] - a[1])[0];
-    if (v) items.push(["Strongest vocal emotion", `${v[0]} ${pct(v[1])}`]);
-  }
-  if (f) {
-    items.push(["Face visible", pct(f.face_visible_ratio)]);
-    const e = f.expressions && Object.entries(f.expressions).filter(([k]) => k !== "neutral").sort((a, b) => b[1] - a[1])[0];
-    if (e) items.push(["Strongest facial expression", `${e[0]} ${pct(e[1])}`]);
-  }
-  if (o.tone_mismatch_mean != null) items.push(["Words vs delivery mismatch", pct(o.tone_mismatch_mean)]);
-  const s = o.sentiment?.time_share;
-  if (s) items.push(["Negative / positive time", `${pct(s.negative)} / ${pct(s.positive)}`]);
-  $("#delivery").innerHTML = items.length ? items.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("")
-    : `<p class="muted">Voice and face analysis were not available for this input.</p>`;
-}
-
-function renderTranscript(segs) {
-  const multi = (report.overall.speakers || []).length > 1;
-  const th = { low: 0.35, medium: 0.55, high: 0.75 };
-  const lvl = (v) => (v >= th.high ? "high" : v >= th.medium ? "medium" : "low");
-  const cats = report.overall.categories;
-  const labels = Object.fromEntries(cats.filter((c) => !["prosocial", "context"].includes(c.group)).map((c) => [c.id, c.label]));
-  const info = new Set(cats.filter((c) => c.group === "institutions").map((c) => c.id));
-  $("#transcript").innerHTML = segs.map((s) => {
-    const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
-      .map(([k, v]) => `<span class="tag ${info.has(k) ? "info" : lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
-    const cls = s.valence <= -0.4 ? "neg" : s.valence >= 0.4 ? "pos" : "";
-    const chosen = s.attribution_source === "reviewer" ? s.attribution : "auto";
-    const att = s.attribution ? `<div class="att-row">${attBadge(s)}
-        <select class="att" data-id="${s.id}" aria-label="Whose view is this?">
-          <option value="auto" ${chosen === "auto" ? "selected" : ""}>Attribution: automatic</option>
-          <option value="own" ${chosen === "own" ? "selected" : ""}>Speaker's own view</option>
-          <option value="quoted" ${chosen === "quoted" ? "selected" : ""}>Quoting / describing others</option>
-        </select></div>` : "";
-    return `<div class="seg ${cls}" data-t="${s.start}" data-spk="${esc(s.speaker || "")}"><span class="t">${fmt(s.start)}</span><div>${multi ? who(s.speaker) : ""}<div>${esc(s.text)}</div>
-      ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}${att}</div></div>`;
-  }).join("");
-  $("#transcript").querySelectorAll(".seg").forEach((el) => {
-    el.addEventListener("click", (e) => { if (!e.target.closest(".att")) seek(+el.dataset.t); });
-    el.hidden = !!spkFilter && el.dataset.spk !== spkFilter;
-  });
-  $("#transcript").querySelectorAll("select.att").forEach((sel) => sel.addEventListener("change", () => setAttribution(sel)));
-  const player = $("#player");
-  player.ontimeupdate = () => {
-    const t = player.currentTime;
-    $("#transcript").querySelectorAll(".seg").forEach((el, i) => el.classList.toggle("active", t >= segs[i].start && t < segs[i].end));
-  };
-}
-
-/* ------------------------------------------------------------- speakers */
-function renderSpeakers(speakers) {
-  const multi = speakers.length > 1;
-  $("#speakers-wrap").hidden = !multi;
-  $("#spk-filter").innerHTML = multi ? [`<span class="chip ${spkFilter ? "" : "on"}" data-f="">All</span>`]
-    .concat(speakers.map((sp) => `<span class="chip ${spkFilter === sp.id ? "on" : ""}" data-f="${esc(sp.id)}" style="--spk:${spkColor(sp.id)}"><span class="dot"></span> ${esc(spkName(sp.id))}</span>`)).join("") : "";
-  $("#spk-filter").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
-    spkFilter = c.dataset.f || null; renderSpeakers(speakers); renderTranscript(report.segments);
-  }));
-  if (!multi) return;
-  $("#speakers").innerHTML = speakers.map((sp) => {
-    const sh = sp.sentiment?.time_share || {};
-    const cats = (sp.top_categories || []).filter((c) => c.peak >= 0.2).slice(0, 4);
-    const delivery = sp.delivery?.speech_rate_wpm ? ` · ${Math.round(sp.delivery.speech_rate_wpm)} wpm` : "";
-    return `<div class="card spk-card" style="--spk:${spkColor(sp.id)}">
-      <div class="spk-top">
-        <div><button class="spk-name" data-id="${esc(sp.id)}"><span class="dot"></span>${esc(spkName(sp.id))}</button>
-          <div class="muted small">${fmt(sp.speaking_time)} · ${pct(sp.share)} of speech · ${sp.segments} segments${delivery}</div></div>
-        <div class="spk-risk"><b>${sp.risk_score}</b><span class="pill ${sp.risk_level}">${sp.risk_level}</span></div>
-      </div>
-      <div class="share"><span style="width:${pct(sp.share)}"></span></div>
-      <p class="small">Mostly <b>${esc(sp.sentiment?.dominant || "neutral")}</b> · ${pct(sh.negative)} negative / ${pct(sh.positive)} positive${sp.top_emotion ? ` · strongest emotion <b>${esc(sp.top_emotion.label)}</b>` : ""}</p>
-      ${cats.length ? `<div class="mini">${cats.map((c) => `<span>${esc(c.label)}</span><span class="v">${c.peak.toFixed(2)}</span><span class="track" style="grid-column:1/-1;height:5px;background:var(--surface-2);border-radius:99px;overflow:hidden"><span class="fill ${c.severity}" style="display:block;height:100%;width:${Math.max(2, c.peak * 100)}%"></span></span>`).join("")}</div>` : `<p class="muted small">No concerning categories.</p>`}
-      ${(sp.criticises || []).length ? `<p class="small">Criticises: ${sp.criticises.map((c) => esc(c.label.replace(/^Criticises (the )?/, ""))).join(", ")} <span class="muted">(informational)</span></p>` : ""}
-      ${(sp.prosocial || []).length ? `<p class="small muted">Positive: ${sp.prosocial.map((c) => esc(c.label.toLowerCase())).join(", ")}</p>` : ""}
-    </div>`;
-  }).join("");
-  $("#speakers").querySelectorAll(".spk-name").forEach((b) => b.addEventListener("click", () => {
-    const v = prompt("Name this speaker", spkName(b.dataset.id));
-    if (v && v.trim()) { names[b.dataset.id] = v.trim().slice(0, 40); renderSpeakers(speakers); renderTranscript(report.segments); }
-  }));
-}
-
 /* -------------------------------------------------------------- credits */
 fetch("/api/credits").then((r) => r.json()).then((c) => {
   $("#credits").innerHTML = (c.models || []).map((m) =>
@@ -365,27 +152,107 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
     + `<li>Licence profile: ${esc(c.license_profile)}</li>`;
 }).catch(() => {});
 
-/* ---------------------------------------------------------- attribution */
-function attBadge(x) {
-  const by = x.attribution_source === "reviewer" ? " · set by you" : "";
-  if (x.attribution === "quoted") return `<span class="att-badge quoted">Quoting others${by}</span>`;
-  if (x.attribution === "possibly_quoted") return `<span class="att-badge maybe">Possibly quoting${by}</span>`;
-  if (x.attribution === "own" && by) return `<span class="att-badge own">Own view${by}</span>`;
-  return "";
+/* ----------------------------------------------------- customer share links */
+let shareCfg = null, sharePoll = null, listPoll = null;
+const fmtDate = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+async function shareConfig() {
+  if (!shareCfg) { try { shareCfg = await (await fetch("/api/shares/config")).json(); } catch { shareCfg = { enabled: false, missing: ["server not reachable"] }; } }
+  return shareCfg;
 }
 
-async function setAttribution(sel) {
-  sel.disabled = true;
+$("#share-btn").addEventListener("click", async () => {
+  if (!report) return;
+  const cfg = await shareConfig();
+  $("#share-setup").hidden = cfg.enabled;
+  $("#share-setup").innerHTML = cfg.enabled ? "" : `Sharing isn't set up on this server yet. Add these Colab secrets and restart the app: <b>${(cfg.missing || []).map(esc).join(", ")}</b>. See “Customer share links” in the README.`;
+  $("#share-form").hidden = !cfg.enabled;
+  $("#sh-title").value = report.meta.filename || "";
+  const canVideo = !!currentJob && !fromFile;
+  $("#sh-video").checked = canVideo; $("#sh-video").disabled = !canVideo;
+  $("#sh-video").closest("label").title = canVideo ? "" : "This report was opened from a file, so the server doesn't have its video.";
+  $("#sh-progress").hidden = true;
+  $("#share-dlg").showModal();
+  if (cfg.enabled) loadShares();
+});
+
+$("#share-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const minutes = Math.round(+$("#sh-n").value * +$("#sh-unit").value);
+  if (!(minutes >= 5)) return;
+  const body = { expires_in_minutes: minutes, include_video: $("#sh-video").checked, allow_download: $("#sh-dl").checked,
+                 title: $("#sh-title").value.trim() || null };
+  if (currentJob && !fromFile) body.job_id = currentJob; else body.report = report;
+  $("#sh-create").disabled = true;
   try {
-    const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ report, overrides: { [sel.dataset.id]: sel.value } }) });
+    const r = await fetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || r.statusText);
-    const y = window.scrollY;
-    render(j, true);
-    window.scrollTo({ top: y });
-  } catch (e) {
-    alert("Could not update: " + e.message);
-    sel.disabled = false;
+    $("#sh-progress").hidden = false; $("#sh-progress").textContent = "Preparing the link…";
+    watchShare(j.token);
+  } catch (err) {
+    $("#sh-progress").hidden = false; $("#sh-progress").textContent = "Couldn't create the link: " + err.message;
+    $("#sh-create").disabled = false;
+  }
+});
+
+function watchShare(token) {
+  clearTimeout(sharePoll);
+  const tick = async () => {
+    try {
+      const j = await (await fetch(`/api/shares/${token}`)).json();
+      if (j.status === "uploading") { $("#sh-progress").textContent = `${j.stage || "Uploading"}…`; sharePoll = setTimeout(tick, 1500); return; }
+      $("#sh-create").disabled = false;
+      $("#sh-progress").textContent = j.status === "ready" ? "Link ready. Copy it below and send it to your customer." : `Couldn't create the link: ${j.error || j.status}`;
+      loadShares(token);
+    } catch { sharePoll = setTimeout(tick, 3000); }
+  };
+  tick();
+}
+
+async function loadShares(highlight) {
+  try {
+    const q = currentJob && !fromFile ? `?job_id=${currentJob}` : "";
+    const r = await fetch(`/api/shares${q}`); const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    let list = j.shares || [];
+    if (!q) list = list.filter((s) => !s.job_id);
+    $("#sh-list").innerHTML = list.length ? list.map((s) => {
+      const state = s.status === "ready" ? `Works until ${fmtDate(s.expires_at)}` : s.status === "expired" ? `Expired ${fmtDate(s.expires_at)}`
+        : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
+      return `<div class="sh-item ${s.status}${s.token === highlight ? " new" : ""}" data-token="${esc(s.token)}">
+        <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
+        ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
+        <div class="acts">
+          ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}
+          ${s.status !== "uploading" ? `<button class="btn ghost sh-revoke">${s.status === "error" ? "Remove" : "Delete link"}</button>` : ""}
+        </div></div>`;
+    }).join("") : `<p class="muted small">None yet.</p>`;
+    $("#sh-list").querySelectorAll(".sh-item").forEach((el) => {
+      const t = el.dataset.token;
+      el.querySelector(".sh-copy")?.addEventListener("click", async (ev) => {
+        const inp = el.querySelector("input"); inp.select();
+        try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand("copy"); }
+        ev.target.textContent = "Copied"; setTimeout(() => (ev.target.textContent = "Copy"), 1500);
+      });
+      el.querySelector(".sh-extend")?.addEventListener("click", async () => {
+        const v = prompt("Make the link work for how many more days from now? (e.g. 7, or 0.5 for 12 hours)", "7");
+        if (v === null) return;
+        const minutes = Math.round(parseFloat(v) * 1440);
+        if (!(minutes >= 5)) return alert("Enter a number of days, at least 0.01.");
+        const r = await fetch(`/api/shares/${t}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expires_in_minutes: minutes }) });
+        if (!r.ok) alert("Couldn't change it: " + ((await r.json()).detail || r.statusText));
+        loadShares();
+      });
+      el.querySelector(".sh-revoke")?.addEventListener("click", async () => {
+        if (!confirm("Delete this link? The customer won't be able to open it any more, and its copy of the video is removed.")) return;
+        await fetch(`/api/shares/${t}`, { method: "DELETE" });
+        loadShares();
+      });
+    });
+    clearTimeout(listPoll);
+    if (list.some((s) => s.status === "uploading")) listPoll = setTimeout(() => loadShares(), 2000);
+  } catch (err) {
+    $("#sh-list").innerHTML = `<p class="muted small">Couldn't load links: ${esc(err.message)}</p>`;
   }
 }

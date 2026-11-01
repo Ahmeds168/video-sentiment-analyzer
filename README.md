@@ -176,6 +176,65 @@ keep scores honest for the hate categories:
 
 All weights and thresholds live at the top of `categories.yaml`.
 
+## Customer share links
+
+Send a customer a link to **only the analysis view** of one video: no upload page, no history, no other
+customers' reports, no editing. The link works until the time you choose and then stops.
+
+```
+customer ──▶ spectra-view Worker (Cloudflare, always on) ──▶ private R2 bucket
+                                                              shares/{token}.json   expiry, title, options
+you ──▶ Spectra (Colab) ── "Share with customer" ──uploads──▶ reports/{token}.json  customer copy of the report
+                                                              videos/{token}.mp4    browser-playable video
+```
+
+* **Links keep working when Colab is off.** Customers never reach the Spectra app; a small Cloudflare
+  Worker serves the shared copy from R2.
+* **Video in R2, report in R2.** The report is a small JSON file, so it sits next to the video in the same
+  private bucket. Nothing needs a database, and both expire together.
+* **Expiry is enforced on every request** (page, report and every video chunk). An hourly cleanup also
+  deletes expired links' files. You can change a link's expiry or delete it at any time.
+* **Links can't be guessed:** each has a random 32-character token (192 bits).
+* **Customers see a cleaned copy:** raw model outputs, server paths and internal ids are removed;
+  reviewer corrections you made are kept. The video is converted to H.264 MP4 so it plays on any phone.
+* **Free tier:** R2 gives 10 GB of storage with free downloads; Workers allow 100,000 requests a day.
+  Cloudflare may ask for a card when you turn on R2, but stays free within those limits.
+
+### One-time setup (about 15 minutes, all in the browser)
+
+1. **Cloudflare account.** Sign up at dash.cloudflare.com. Open **Workers & Pages** once and pick your
+   free `workers.dev` subdomain. Open **R2** and turn it on.
+2. **Token for GitHub to deploy the viewer.** *My Profile → API Tokens → Create Token → "Edit Cloudflare
+   Workers" template*. Check that **Workers R2 Storage: Edit** is in the list. Create it and copy it.
+   Copy your **Account ID** from the right-hand side of the Workers & Pages overview.
+3. **Add them to GitHub.** Repository → *Settings → Secrets and variables → Actions → New repository secret*:
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. **Deploy the viewer.** *Actions → Deploy customer viewer → Run workflow*. It creates the
+   `spectra-reports` bucket and prints the viewer address, e.g. `https://spectra-view.<you>.workers.dev`.
+   It redeploys automatically when the viewer changes.
+5. **Key for Spectra to upload.** Cloudflare → *R2 → Manage R2 API Tokens → Create API token* →
+   permission **Object Read & Write**, limited to the **spectra-reports** bucket. Copy the
+   *Access Key ID* and *Secret Access Key* (shown once).
+6. **Add them to Colab.** 🔑 *Secrets* panel, Notebook access on:
+
+   | Secret | Value |
+   |---|---|
+   | `R2_ACCOUNT_ID` | your Cloudflare Account ID |
+   | `R2_ACCESS_KEY_ID` | from step 5 |
+   | `R2_SECRET_ACCESS_KEY` | from step 5 |
+   | `SHARE_BASE_URL` | the viewer address from step 4 |
+   | `APP_PASSWORD` | a password for the Spectra app itself (recommended) |
+
+   Run cell 2 again; it prints `Customer share links: on`.
+
+### Sharing a report
+
+Open an analysis → **Share with customer** → set the title, how long the link works (hours or days),
+whether to include the video and whether the customer may download the JSON → **Create link** → **Copy**.
+The same dialog lists every link for that analysis, with **Change expiry** and **Delete link**.
+
+Keys stay in Colab Secrets and GitHub Secrets only; never paste them into the notebook or commit them.
+
 ## Use it online for free (Google Colab)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ahmeds168/video-sentiment-analyzer/blob/main/spectra_colab.ipynb)

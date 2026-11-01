@@ -24,3 +24,6 @@ librosa>=0.10
 soundfile>=0.12
 opencv-python-headless>=4.9
 pillow>=10.0
+
+# Customer share links (Cloudflare R2, S3-compatible)
+boto3>=1.34

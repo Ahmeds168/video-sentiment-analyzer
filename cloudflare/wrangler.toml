@@ -1,0 +1,16 @@
+# spectra-view: customer-facing, read-only report viewer (see cloudflare/README.md)
+name = "spectra-view"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "spectra-reports"
+
+# delete expired shares (and their videos) from the bucket every hour
+[triggers]
+crons = ["17 * * * *"]
+
+[observability]
+enabled = true

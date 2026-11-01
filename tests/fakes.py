@@ -117,3 +117,33 @@ class FakeVisualContent:
         if progress:
             progress(1.0)
         return {"interval": 2.0, "model": "fake-clip", "frames": frames, "thumbs": thumbs}
+
+
+class FakeR2:
+    """In-memory stand-in for the boto3 S3 client pointed at Cloudflare R2."""
+
+    class NoSuchKey(Exception):
+        pass
+
+    def __init__(self):
+        self.objects: dict[str, dict] = {}
+
+    def put_object(self, Bucket, Key, Body, ContentType=None, Metadata=None):
+        self.objects[Key] = {"body": bytes(Body), "type": ContentType, "meta": Metadata or {}}
+
+    def upload_file(self, Filename, Bucket, Key, ExtraArgs=None):
+        with open(Filename, "rb") as f:
+            self.objects[Key] = {"body": f.read(), "type": (ExtraArgs or {}).get("ContentType"), "meta": {}}
+
+    def get_object(self, Bucket, Key):
+        import io
+        if Key not in self.objects:
+            raise FakeR2.NoSuchKey(Key)
+        return {"Body": io.BytesIO(self.objects[Key]["body"])}
+
+    def list_objects_v2(self, Bucket, Prefix="", ContinuationToken=None):
+        return {"Contents": [{"Key": k} for k in sorted(self.objects) if k.startswith(Prefix)], "IsTruncated": False}
+
+    def delete_objects(self, Bucket, Delete):
+        for o in Delete["Objects"]:
+            self.objects.pop(o["Key"], None)

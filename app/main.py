@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from .config import get_settings, load_taxonomy, load_visual_config
 from .jobs import JobManager
+from .share import ShareStore, TOKEN_RE
 
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
                ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
@@ -25,12 +26,25 @@ class TextIn(BaseModel):
     mode: str = "thorough"
 
 
+class ShareIn(BaseModel):
+    job_id: str | None = None                  # share a finished analysis on this server...
+    report: dict | None = None                 # ...or a report opened from a JSON file (no video)
+    expires_in_minutes: int = Field(7 * 24 * 60, ge=5, le=366 * 24 * 60)
+    include_video: bool = True
+    allow_download: bool = False
+    title: str | None = Field(None, max_length=120)
+
+
+class ExtendIn(BaseModel):
+    expires_in_minutes: int = Field(..., ge=5, le=366 * 24 * 60)
+
+
 class RescoreIn(BaseModel):
     report: dict
     overrides: dict[str, str] = Field(default_factory=dict)   # {segment_id: quoted | own | auto}
 
 
-def create_app(analyzer_factory=None) -> FastAPI:
+def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
     settings = get_settings()
     taxonomy = load_taxonomy(settings.categories_path)
     visual_cfg = load_visual_config(settings.visual_content_path) if settings.enable_visual_content else None
@@ -44,6 +58,8 @@ def create_app(analyzer_factory=None) -> FastAPI:
     app = FastAPI(title="Video Sentiment Analyzer", version="1.0.0",
                   description="Multimodal, multi-category sentiment and harmful-speech analysis of spoken video.")
     app.state.jobs = jobs
+    shares = ShareStore(settings, client=share_client)
+    app.state.shares = shares
 
     if settings.password:
         expected = settings.password.encode()
@@ -151,6 +167,68 @@ def create_app(analyzer_factory=None) -> FastAPI:
             job.result = new
             (settings.results_dir / f"{job.id}.json").write_text(json.dumps(new), encoding="utf-8")
         return new
+
+    # ------------------------------------------------------- customer share links
+    def _need_shares():
+        if not shares.enabled:
+            raise HTTPException(503, "Sharing is not set up yet. Missing: " + ", ".join(shares.missing()))
+
+    @app.get("/api/shares/config")
+    def share_config():
+        return {"enabled": shares.enabled, "missing": shares.missing(), "base_url": settings.share_base_url}
+
+    @app.post("/api/shares")
+    def create_share(body: ShareIn):
+        """Publish a read-only copy of a report (and its video) for a customer, until it expires."""
+        _need_shares()
+        media = None
+        if body.job_id:
+            job = jobs.get(body.job_id)
+            if job is None or job.status != "done" or not job.result:
+                raise HTTPException(404, "That analysis isn't finished or no longer exists")
+            report, media = job.result, job.path
+        elif body.report:
+            report = body.report
+            if body.include_video:
+                raise HTTPException(400, "A report opened from a file has no video on the server; share it without the video")
+        else:
+            raise HTTPException(400, "Give job_id or report")
+        if not isinstance(report.get("overall"), dict) or not isinstance(report.get("segments"), list):
+            raise HTTPException(400, "That isn't a Spectra report")
+        try:
+            return shares.create(report, media, body.expires_in_minutes, body.include_video,
+                                 body.allow_download, body.title, body.job_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/shares")
+    def list_shares(job_id: str | None = None):
+        _need_shares()
+        return {"shares": shares.list(job_id)}
+
+    @app.get("/api/shares/{token}")
+    def share_status(token: str):
+        _need_shares()
+        rec = shares.get(token)
+        if rec is None:
+            raise HTTPException(404, "Link not found")
+        return rec
+
+    @app.patch("/api/shares/{token}")
+    def extend_share(token: str, body: ExtendIn):
+        _need_shares()
+        try:
+            return shares.extend(token, body.expires_in_minutes)
+        except KeyError:
+            raise HTTPException(404, "Link not found")
+
+    @app.delete("/api/shares/{token}")
+    def revoke_share(token: str):
+        _need_shares()
+        if not TOKEN_RE.fullmatch(token):
+            raise HTTPException(404, "Link not found")
+        shares.revoke(token)
+        return {"revoked": token}
 
     @app.post("/api/analyze-text")
     def analyze_text(body: TextIn):

@@ -1,0 +1,137 @@
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings, load_taxonomy
+from app.main import create_app
+from app.pipeline.analyzer import VideoAnalyzer
+from app.share import customer_report
+from tests.fakes import FakeAudio, FakeDiarizer, FakeR2, FakeText, FakeTranscriber, FakeVisual
+from tests.test_pipeline import media  # noqa: F401  (fixture)
+
+
+def _factory():
+    return VideoAnalyzer(Settings(device="cpu"), load_taxonomy(), text=FakeText(), audio=FakeAudio(),
+                         visual=FakeVisual(), transcriber=FakeTranscriber(), diarizer=FakeDiarizer())
+
+
+@pytest.fixture
+def r2():
+    return FakeR2()
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, r2):
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("VSA_SHARE_BASE_URL", "https://spectra-view.example.workers.dev/")
+    from app import config
+    config.get_settings.cache_clear()
+    yield TestClient(create_app(_factory, share_client=r2))
+    config.get_settings.cache_clear()
+
+
+def _analyse(client, media):  # noqa: F811
+    with open(media, "rb") as f:
+        job_id = client.post("/api/analyze", files={"file": ("clip.mp4", f, "video/mp4")}, data={"mode": "fast"}).json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/jobs/{job_id}").json()
+        if j["status"] in ("done", "error"):
+            return job_id, j
+        time.sleep(0.1)
+    raise AssertionError("analysis did not finish")
+
+
+def _wait(client, token):
+    for _ in range(200):
+        s = client.get(f"/api/shares/{token}").json()
+        if s["status"] != "uploading":
+            return s
+        time.sleep(0.05)
+    raise AssertionError("share upload did not finish")
+
+
+def test_share_lifecycle(client, r2, media):  # noqa: F811
+    job_id, job = _analyse(client, media)
+    assert client.get("/api/shares/config").json()["enabled"]
+    r = client.post("/api/shares", json={"job_id": job_id, "expires_in_minutes": 120, "title": "Client A — interview"})
+    assert r.status_code == 200, r.text
+    token = r.json()["token"]
+    assert len(token) == 32 and r.json()["url"] == f"https://spectra-view.example.workers.dev/r/{token}"
+    s = _wait(client, token)
+    assert s["status"] == "ready", s
+    assert 7100 < s["expires_at"] - time.time() <= 7200
+
+    # bucket holds the record, a customer copy of the report, and a browser-playable video
+    rec = json.loads(r2.objects[f"shares/{token}.json"]["body"])
+    assert rec["title"] == "Client A — interview" and rec["has_video"] and not rec["allow_download"]
+    assert r2.objects[f"shares/{token}.json"]["meta"]["expires_at"] == str(rec["expires_at"])
+    assert r2.objects[f"videos/{token}.mp4"]["type"] == "video/mp4"
+    assert r2.objects[f"videos/{token}.mp4"]["body"][4:8] == b"ftyp"
+    rep = json.loads(r2.objects[f"reports/{token}.json"]["body"])
+    assert rep["meta"]["filename"] == "Client A — interview"
+    assert "stored_path" not in rep["meta"] and "job_id" not in rep["meta"] and "device" not in rep["meta"]
+    assert "zero_shot" not in rep["segments"][0] and "visual" not in rep
+    assert rep["overall"]["risk_score"] == job["result"]["overall"]["risk_score"]
+
+    listed = client.get(f"/api/shares?job_id={job_id}").json()["shares"]
+    assert [x["token"] for x in listed] == [token]
+    assert client.get("/api/shares?job_id=ffffffffffff").json()["shares"] == []
+
+    ext = client.patch(f"/api/shares/{token}", json={"expires_in_minutes": 3 * 1440}).json()
+    assert ext["expires_at"] - time.time() > 2.9 * 86400
+    assert json.loads(r2.objects[f"shares/{token}.json"]["body"])["expires_at"] == ext["expires_at"]
+
+    assert client.delete(f"/api/shares/{token}").status_code == 200
+    assert not [k for k in r2.objects if token in k]
+    assert client.get(f"/api/shares/{token}").status_code == 404
+
+
+def test_share_report_without_video(client, r2, media):  # noqa: F811
+    _, job = _analyse(client, media)
+    report = job["result"]
+    bad = client.post("/api/shares", json={"report": report, "include_video": True})
+    assert bad.status_code == 400
+    r = client.post("/api/shares", json={"report": report, "include_video": False, "allow_download": True})
+    s = _wait(client, r.json()["token"])
+    assert s["status"] == "ready" and not s["has_video"] and s["allow_download"]
+    assert f"videos/{s['token']}.mp4" not in r2.objects
+
+
+def test_share_validation(client):
+    assert client.post("/api/shares", json={"job_id": "abcdef123456"}).status_code == 404
+    assert client.post("/api/shares", json={"report": {"x": 1}, "include_video": False}).status_code == 400
+    assert client.post("/api/shares", json={"job_id": "abcdef123456", "expires_in_minutes": 1}).status_code == 422
+    assert client.get("/api/shares/not-a-token").status_code == 404
+    assert client.delete("/api/shares/../../etc").status_code in (404, 405)
+
+
+def test_sharing_off_without_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    for k in ("VSA_SHARE_BASE_URL", "VSA_R2_ACCOUNT_ID", "VSA_R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    from app import config
+    config.get_settings.cache_clear()
+    c = TestClient(create_app(_factory))
+    cfg = c.get("/api/shares/config").json()
+    assert not cfg["enabled"] and "VSA_R2_SECRET_ACCESS_KEY" in cfg["missing"]
+    assert c.post("/api/shares", json={"job_id": "abcdef123456"}).status_code == 503
+    config.get_settings.cache_clear()
+
+
+def test_customer_report_strips_internals():
+    rep = {"meta": {"filename": "a.mp4", "stored_path": "/content/x", "job_id": "abc", "credits": []},
+           "overall": {"risk_score": 3}, "segments": [{"id": 0, "text": "hi", "zero_shot": {"x": 1}, "prosody": {}}],
+           "visual": {"frames": []}}
+    out = customer_report(rep, "Title")
+    assert out == {"meta": {"filename": "Title", "credits": []}, "overall": {"risk_score": 3},
+                   "segments": [{"id": 0, "text": "hi"}]}
+
+
+def test_worker_assets_up_to_date():
+    import subprocess, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, str(root / "cloudflare" / "build.py"), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

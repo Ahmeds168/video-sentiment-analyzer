@@ -1,0 +1,67 @@
+# Deploys the customer viewer (cloudflare/) to Cloudflare Workers, on the free plan.
+#
+# One-time setup in GitHub -> Settings -> Secrets and variables -> Actions -> Secrets:
+#   CLOUDFLARE_API_TOKEN   a Cloudflare API token made from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account ID
+# Then Actions -> "Deploy customer viewer" -> Run workflow. After that it redeploys by itself
+# whenever the viewer or the report view changes.
+name: Deploy customer viewer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - "app/static/report.js"
+      - "app/static/style.css"
+      - "app/static/index.html"
+      - ".github/workflows/deploy-viewer.yml"
+
+concurrency:
+  group: viewer-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check configuration
+        id: cfg
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets first (Settings -> Secrets and variables -> Actions)."
+              exit 1
+            fi
+            echo "::notice::Cloudflare secrets not set yet, skipping the viewer deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build viewer assets
+        if: steps.cfg.outputs.skip != 'true'
+        run: python3 cloudflare/build.py
+
+      - name: Create the R2 bucket (first run only)
+        if: steps.cfg.outputs.skip != 'true'
+        continue-on-error: true   # fails harmlessly when the bucket already exists
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: r2 bucket create spectra-reports
+
+      - name: Deploy the Worker
+        if: steps.cfg.outputs.skip != 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy

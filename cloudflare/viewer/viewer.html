@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Analysis report · Spectra</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+  <script src="/assets/report.js" defer></script>
+  <script src="/assets/viewer.js" defer></script>
+</head>
+<body data-readonly="1">
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Spectra</div>
+    <span id="expires" class="muted small"></span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="loading" class="card"><p class="muted">Loading the report…</p></section>
+  <section id="error" class="card error" hidden></section>
+{{RESULTS}}
+</main>
+
+<footer class="wrap foot">
+  <details>
+    <summary>Models &amp; licences</summary>
+    <ul id="credits" class="muted small"></ul>
+  </details>
+  <p class="muted small">Scores are machine-learning estimates for human review, not verdicts.</p>
+</footer>
+
+{{DIALOG}}
+</body>
+</html>
