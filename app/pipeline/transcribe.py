@@ -7,6 +7,7 @@ Word timestamps are kept so segments can be split at speaker changes.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 
@@ -94,23 +95,26 @@ class Transcriber:
             from faster_whisper import WhisperModel
 
             compute = "float16" if self.device == "cuda" else "int8"
+            print(f"Loading Whisper '{self.model_size}' on {self.device.upper()} ({compute})", flush=True)
             self._model = WhisperModel(self.model_size, device=self.device, compute_type=compute)
         return self._model
 
-    def _run(self, audio, task: str, language: str | None = None):
+    def _run(self, audio, task: str, language: str | None = None, progress=None):
         try:
-            return self._run_once(audio, task, language)
+            return self._run_once(audio, task, language, progress)
         except (RuntimeError, OSError) as exc:
             # faster-whisper's GPU build needs matching cuDNN/cuBLAS libraries; on hosts
             # where they don't match (common on Colab), fall back to CPU instead of failing.
             msg = str(exc).lower()
             if self.device != "cuda" or not any(k in msg for k in ("cudnn", "cublas", "cuda", "libcu")):
                 raise
-            print(f"Whisper GPU failed ({exc}); retrying on CPU")
+            print(f"Whisper GPU failed ({exc}); retrying on CPU - this is much slower", flush=True)
             self.device, self._model = "cpu", None
-            return self._run_once(audio, task, language)
+            return self._run_once(audio, task, language, progress)
 
-    def _run_once(self, audio, task: str, language: str | None = None):
+    def _run_once(self, audio, task: str, language: str | None = None, progress=None):
+        duration = max(1.0, len(audio) / 16000.0)
+        started = time.time()
         segments, info = self.model.transcribe(
             audio, task=task, language=language, beam_size=self.beam_size,
             vad_filter=True, condition_on_previous_text=False, word_timestamps=True)
@@ -118,9 +122,15 @@ class Transcriber:
         for s in segments:   # the generator does the actual decoding
             words = [Word(float(w.start), float(w.end), w.word) for w in (s.words or [])]
             segs.append(Segment(len(segs), float(s.start), float(s.end), s.text.strip(), words=words))
+            if progress:
+                progress(min(1.0, float(s.end) / duration))
+        took = time.time() - started
+        print(f"Whisper {task}: {duration:.0f}s of audio in {took:.0f}s on {self.device.upper()} "
+              f"({duration / max(took, 0.1):.1f}x real time)", flush=True)
         return [s for s in segs if s.text], info
 
-    def transcribe(self, wav_path: str, translate: bool = True) -> dict:
+    def transcribe(self, wav_path: str, translate: bool = True, progress=None) -> dict:
+        """progress(fraction, stage) is called while decoding, if given."""
         # Hand Whisper the decoded 16 kHz samples instead of a file path, so it never uses
         # its own PyAV-based decoder (whose API changed in PyAV 14 and breaks on Colab).
         from .media import SAMPLE_RATE, load_wav
@@ -128,12 +138,17 @@ class Transcriber:
         audio, sr = load_wav(wav_path)
         if sr != SAMPLE_RATE:
             raise RuntimeError(f"Expected {SAMPLE_RATE} Hz audio, got {sr} Hz")
-        original, info = self._run(audio, "transcribe")
+        report = progress or (lambda f, stage: None)
+        two_pass = translate   # we only know the language after the first pass; assume two passes
+        first_share = 0.5 if two_pass else 1.0
+        original, info = self._run(audio, "transcribe",
+                                   progress=lambda f: report(f * first_share, "Transcribing speech (Whisper)"))
         language = info.language
         translated = False
         analysis = original
         if translate and language != "en" and original:
-            analysis, _ = self._run(audio, "translate", language=language)
+            analysis, _ = self._run(audio, "translate", language=language,
+                                    progress=lambda f: report(0.5 + 0.5 * f, f"Translating {language} speech to English"))
             translated = True
             if not analysis:  # translation failed -> fall back to original text
                 analysis, translated = original, False

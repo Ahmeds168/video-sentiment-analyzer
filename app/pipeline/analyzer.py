@@ -150,7 +150,9 @@ class VideoAnalyzer:
         with tempfile.TemporaryDirectory() as tmp:
             wav = extract_audio(path, Path(tmp) / "audio.wav")
             p(0.06, "Transcribing speech (Whisper)")
-            tr = self.transcriber.transcribe(str(wav), translate=self.s.translate)
+            tr = self.transcriber.transcribe(
+                str(wav), translate=self.s.translate,
+                progress=lambda f, stage: p(0.06 + 0.17 * f, f"{stage} · {round(f * 100)}%"))
             need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
             audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
         segments, speaker_backend = self._speaker_stage(tr, audio_np, sr, num_speakers, p)

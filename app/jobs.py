@@ -74,9 +74,15 @@ class JobManager:
         return job
 
     def _run(self, job: Job) -> None:
+        last = {"stage": None}
+
         def progress(frac: float, stage: str) -> None:
             job.progress = max(job.progress, min(1.0, frac))
             job.stage = stage
+            base = stage.split(" · ")[0]   # don't log every percentage tick
+            if base != last["stage"]:
+                last["stage"] = base
+                print(f"[job {job.id}] {job.progress * 100:5.1f}%  {base}", flush=True)
 
         job.status, job.stage = "running", "Loading models (first run downloads them)"
         try:
@@ -87,6 +93,7 @@ class JobManager:
             result["meta"]["stored_path"] = str(job.path)
             (self.s.results_dir / f"{job.id}.json").write_text(json.dumps(result), encoding="utf-8")
             job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
+            print(f"[job {job.id}] done in {result['meta'].get('processing_seconds', '?')}s", flush=True)
         except Exception as exc:  # report the failure to the UI instead of dying silently
             traceback.print_exc()
             job.status, job.error, job.stage = "error", str(exc), "Failed"
