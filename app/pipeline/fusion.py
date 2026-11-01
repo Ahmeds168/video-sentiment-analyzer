@@ -50,7 +50,7 @@ class ScoringSettings:
     high: float = 0.75
     flag_threshold: float = 0.55
     zero_shot_floor: float = 0.45
-    target_absent_penalty: float = 0.6
+    target_absent_penalty: float = 0.3
     counter_speech_dampening: float = 0.8
     reported_speech_dampening: float = 0.5
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult", "abuse_native")

@@ -26,7 +26,7 @@ settings:
   thresholds: {low: 0.35, medium: 0.55, high: 0.75}
   flag_threshold: 0.55          # a segment counts as "flagged" at/above this
   zero_shot_floor: 0.45         # share of zero-shot score kept with zero corroboration
-  target_absent_penalty: 0.6
+  target_absent_penalty: 0.3     # group never named in the context -> score x 0.3
   counter_speech_dampening: 0.8   # condemning hate is not hate (unless the language itself is hateful)
   reported_speech_dampening: 0.5  # quoting/describing a view is not holding it
   corroborate_keys: [identity_attack, hate, toxicity, insult, abuse_native]

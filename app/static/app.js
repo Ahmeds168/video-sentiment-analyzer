@@ -147,7 +147,9 @@ function openEvidence(id) {
       : `<p class="muted">No frame scored above the low threshold.</p>`)
     : c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
-  $("#ev-body").innerHTML = stats + spans + ev;
+  const below = c.peak < (report.overall.thresholds?.medium ?? 0.55)
+    ? `<p class="note">Not flagged: this score is below the flag threshold. The moment below is shown only because it scored highest in this category.</p>` : "";
+  $("#ev-body").innerHTML = below + stats + spans + ev;
   $("#ev-body").querySelectorAll(".ev, .thumb, .jump").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); seek(+el.dataset.t); }));
   $("#evidence").showModal();
 }
