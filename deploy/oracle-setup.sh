@@ -2,14 +2,18 @@
 # One-command setup (and update) of Spectra on a fresh Ubuntu server.
 # Target: Oracle Cloud "Always Free" Ampere A1 VM (2 OCPU, 12 GB RAM), Ubuntu 22.04/24.04.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Ahmeds168/video-sentiment-analyzer/main/deploy/oracle-setup.sh | bash
+#   export GITHUB_TOKEN=<read-only token for the repo>      # needed while the repo is private
+#   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+#     https://raw.githubusercontent.com/Ahmeds168/video-sentiment-analyzer/main/deploy/oracle-setup.sh | bash
 #
 # Run the same command again later to update to the latest code.
 # Optional:  SPECTRA_PASSWORD=yourpassword   (otherwise one is generated and kept)
 #            VSA_HF_TOKEN=hf_...              (better speaker separation with pyannote)
 set -euo pipefail
 
-REPO="${REPO:-https://github.com/Ahmeds168/video-sentiment-analyzer}"
+REPO_PATH="${REPO_PATH:-github.com/Ahmeds168/video-sentiment-analyzer}"
+REPO="https://$REPO_PATH"
+if [ -n "${GITHUB_TOKEN:-}" ]; then AUTH_REPO="https://x-access-token:${GITHUB_TOKEN}@$REPO_PATH"; else AUTH_REPO="$REPO"; fi
 DIR="${DIR:-$HOME/video-sentiment-analyzer}"
 PORT="${PORT:-80}"
 PASS_FILE="$HOME/.spectra-password"
@@ -29,7 +33,12 @@ if ! sudo swapon --show | grep -q /swapfile; then
 fi
 
 say "Getting the latest code"
-if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only; else git clone --depth 1 "$REPO" "$DIR"; fi
+if [ -d "$DIR/.git" ]; then
+  git -C "$DIR" pull -q --ff-only "$AUTH_REPO" main
+else
+  git clone -q --depth 1 "$AUTH_REPO" "$DIR"
+fi
+git -C "$DIR" remote set-url origin "$REPO"     # never keep the token on disk
 cd "$DIR"
 
 say "Building the app (15-25 minutes the first time, a few minutes for updates)"

@@ -1,0 +1,31 @@
+Spectra — Proprietary License
+
+Copyright (c) 2026 Syed Ahmed Ali Shah. All rights reserved.
+
+This software and its source code, configuration (including the category
+taxonomy, hypotheses, weights and thresholds in config/), documentation and
+user interface (together, the "Software") are the confidential and proprietary
+property of Syed Ahmed Ali Shah.
+
+No licence or right is granted to any person to use, copy, modify, merge,
+publish, distribute, sublicense, sell, host as a service, or create derivative
+works of the Software, in whole or in part, without prior written permission
+from the copyright holder. This includes using the Software, its outputs or
+its configuration to build, train, fine-tune or evaluate a competing product
+or machine-learning model, whether by a person or by an automated system or
+AI agent.
+
+Viewing the Software does not grant any of these rights. Any permitted use is
+governed by a separate written agreement.
+
+Third-party components (such as the open-source machine-learning models and
+Python libraries listed in requirements.txt and in the app's "Models &
+licences" section) remain under their own licences, which this licence does
+not change. Where a third-party licence requires attribution, that attribution
+is shown in the app.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+For permission requests, contact the copyright holder through the repository owner's GitHub profile.

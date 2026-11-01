@@ -153,7 +153,9 @@ All weights and thresholds live at the top of `categories.yaml`.
 
 1. Click the badge and sign in with a Google account.
 2. **Runtime → Change runtime type → T4 GPU** (free).
-3. **Runtime → Run all**. After ~4 minutes the last cell prints a link to the app
+3. First time only: add a read-only GitHub token as a Colab secret named
+   `GITHUB_TOKEN` (steps are in the notebook).
+4. **Runtime → Run all**. After ~4 minutes the last cell prints a link to the app
    — it also opens on your phone.
 
 The free GPU makes analysis several times faster than a CPU server. Colab
@@ -176,7 +178,9 @@ cost — slower than Colab's GPU (a 5-minute video takes roughly 10–20 minutes
    `ssh -i key.pem ubuntu@<public-ip>`, then run:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/Ahmeds168/video-sentiment-analyzer/main/deploy/oracle-setup.sh | bash
+   export GITHUB_TOKEN=<read-only token for this repo>
+   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+     https://raw.githubusercontent.com/Ahmeds168/video-sentiment-analyzer/main/deploy/oracle-setup.sh | bash
    ```
 
    It installs Docker, builds the app, protects it with a password and prints
@@ -312,3 +316,10 @@ get legal advice before launch.
   default backend gives overlapping speech to one speaker. Setting the speaker
   count or using pyannote helps.
 * Facial expression ≠ felt emotion, and voice emotion uses only four classes.
+
+## Licence
+
+Copyright © 2026 Syed Ahmed Ali Shah. All rights reserved. This is proprietary
+software: no permission is granted to use, copy, modify, host or build on it
+without written permission — see [LICENSE](LICENSE). Open-source models and
+libraries it uses remain under their own licences.
