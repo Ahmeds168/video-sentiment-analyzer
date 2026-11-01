@@ -165,7 +165,10 @@ $("#share-btn").addEventListener("click", async () => {
   if (!report) return;
   const cfg = await shareConfig();
   $("#share-setup").hidden = cfg.enabled;
-  $("#share-setup").innerHTML = cfg.enabled ? "" : `Sharing isn't set up on this server yet. Add these Colab secrets and restart the app: <b>${(cfg.missing || []).map(esc).join(", ")}</b>. See “Customer share links” in the README.`;
+  const colabName = (k) => ({ VSA_R2_ACCOUNT_ID: "R2_ACCOUNT_ID", VSA_R2_ACCESS_KEY_ID: "R2_ACCESS_KEY_ID",
+    VSA_R2_SECRET_ACCESS_KEY: "R2_SECRET_ACCESS_KEY", VSA_SHARE_BASE_URL: "SHARE_BASE_URL" }[k] || k);
+  $("#share-setup").innerHTML = cfg.enabled ? "" : `Sharing isn't switched on yet. The app can't see these Colab secrets: <b>${(cfg.missing || []).map((k) => esc(colabName(k))).join(", ")}</b>.
+    Check that each exists in the 🔑 Secrets panel with <b>Notebook access</b> on, that you are using the latest notebook (cell 2 prints “Customer share links: on”), then run cell 2 again.`;
   $("#share-form").hidden = !cfg.enabled;
   $("#sh-title").value = report.meta.filename || "";
   const canVideo = !!currentJob && !fromFile;
