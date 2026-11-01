@@ -122,23 +122,33 @@ class VideoAnalyzer:
         signals = self.text.signals(texts)
 
         cats = self.tax.categories
-        always = fusion.all_hypotheses(cats, groups=["prosocial"])
+        always = fusion.all_hypotheses(cats, groups=list(self.tax.scoring.non_flag_groups))
         detailed = [h for h in fusion.all_hypotheses(cats) if h not in set(always)]
-        p(0.45, f"Zero-shot classification across {len(cats)} categories")
 
-        zs = [dict(r) for r in self.text.zero_shot(texts, always)]
+        # Categories are judged on windows of neighbouring sentences (same speaker), so a
+        # fragment like "It is still on its own." is never scored without its context.
+        cw = self.tax.scoring.context_window
+        windows = fusion.build_windows(segments, int(cw.get("min_words", 25)), int(cw.get("max_segments", 4)),
+                                       float(cw.get("max_seconds", 40)))
+        wtexts = [fusion.window_text(segments, w) for w in windows]
+        p(0.45, f"Zero-shot classification: {len(cats)} categories over {len(windows)} context windows")
+
+        wzs = [dict(r) for r in self.text.zero_shot(wtexts, always)]
         if mode == "fast":
-            idx = [i for i, seg in enumerate(segments) if self._screened(seg, signals[i], sentiments[i])]
+            widx = [j for j, w in enumerate(windows)
+                    if any(self._screened(segments[i], signals[i], sentiments[i]) for i in w)]
         else:
-            idx = list(range(len(segments)))
-        if idx and detailed:
-            res = self.text.zero_shot([texts[i] for i in idx], detailed)
-            for i, r in zip(idx, res):
-                zs[i].update(r)
-        picked = set(idx)
+            widx = list(range(len(windows)))
+        if widx and detailed:
+            res = self.text.zero_shot([wtexts[j] for j in widx], detailed)
+            for j, r in zip(widx, res):
+                wzs[j].update(r)
+        picked = set(widx)
+        seg_window = {i: j for j, w in enumerate(windows) for i in w}
         p(1.0, "Text analysis done")
         return [{"sentiment": sentiments[i], "emotions": emotions[i], "signals": signals[i],
-                 "zero_shot": zs[i], "zero_shot_skipped": i not in picked}
+                 "zero_shot": wzs[seg_window[i]], "zero_shot_skipped": seg_window[i] not in picked,
+                 "window": seg_window[i], "context": wtexts[seg_window[i]]}
                 for i in range(len(segments))]
 
     # ------------------------------------------------------------ full video

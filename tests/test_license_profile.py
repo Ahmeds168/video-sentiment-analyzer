@@ -60,8 +60,9 @@ def test_disabled_models_are_never_loaded():
 def test_blend_falls_back_to_zero_shot_when_signal_missing():
     sarcasm = next(c for c in TAX.categories if c.id == "sarcasm")
     zs = {sarcasm.hypotheses[0]: 0.8}
-    assert fusion.score_category(sarcasm, "x", {}, zs, TAX.scoring) == pytest.approx(0.8)
-    assert fusion.score_category(sarcasm, "x", {"irony": 0.0}, zs, TAX.scoring) == pytest.approx(0.4)
+    z = TAX.scoring.calibrate(0.8, "rhetoric")          # 0.6
+    assert fusion.score_category(sarcasm, "x", {}, zs, TAX.scoring) == pytest.approx(z)
+    assert fusion.score_category(sarcasm, "x", {"irony": 0.0}, zs, TAX.scoring) == pytest.approx(0.5 * z)
 
 
 def test_commercial_report_has_credits_and_no_face(media):  # noqa: F811

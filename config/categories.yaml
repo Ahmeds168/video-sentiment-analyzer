@@ -27,22 +27,30 @@ settings:
   flag_threshold: 0.55          # a segment counts as "flagged" at/above this
   zero_shot_floor: 0.45         # share of zero-shot score kept with zero corroboration
   target_absent_penalty: 0.6
-  counter_speech_dampening: 0.6
+  counter_speech_dampening: 0.8   # condemning hate is not hate (unless the language itself is hateful)
+  reported_speech_dampening: 0.5  # quoting/describing a view is not holding it
   corroborate_keys: [identity_attack, hate, toxicity, insult]
   modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
   risk_groups: [hate, harm]
+  non_flag_groups: [prosocial, context]   # shown, but never raised as concerns
+  # Zero-shot NLI says "yes" too easily. Per group, z' = (z - floor) / (1 - floor), below floor = 0.
+  calibration_floor: {hate: 0.3, harm: 0.3, rhetoric: 0.5, prosocial: 0.5, context: 0.3}
+  # Categories are judged on neighbouring sentences of the same speaker, not single fragments.
+  context_window: {min_words: 25, max_segments: 4, max_seconds: 40}
 
 groups:
   hate: Hate & identity-based bias
   harm: Harmful & toxic speech
   rhetoric: Rhetoric & manipulation
   prosocial: Prosocial & positive
+  context: Speech context
 
 group_defaults:
   hate:      {corroborate: true,  dampen: true}
   harm:      {corroborate: false, dampen: true}
   rhetoric:  {corroborate: false, dampen: false}
   prosocial: {corroborate: false, dampen: false}
+  context:   {corroborate: false, dampen: false}
 
 categories:
   # ------------------------------------------------------------------ HATE
@@ -216,7 +224,7 @@ categories:
     label: Extremism / terror glorification
     group: harm
     hypotheses:
-      - "This text promotes extremist ideology or glorifies terrorism."
+      - "The speaker promotes extremist ideology or glorifies terrorism."
 
   - id: self_harm_encouragement
     label: Encouraging self-harm
@@ -351,3 +359,11 @@ categories:
     group: prosocial
     hypotheses:
       - "This text offers constructive criticism or practical solutions."
+
+  # --------------------------------------------------------------- CONTEXT
+  # Not concerns themselves: they adjust how other categories are read.
+  - id: reported_speech
+    label: Quoting / describing others' views
+    group: context
+    hypotheses:
+      - "The speaker is quoting or describing what other people believe or say, rather than stating their own opinion."

@@ -38,9 +38,11 @@ def test_corroboration_and_target_penalty():
     strong = fusion.score_category(c, "muslims are a threat", {"hate": 1.0}, {h: 0.9}, s)
     weak = fusion.score_category(c, "muslims are a threat", {"hate": 0.0}, {h: 0.9}, s)
     no_target = fusion.score_category(c, "they are a threat", {"hate": 1.0}, {h: 0.9}, s)
-    assert strong == pytest.approx(0.9)
-    assert weak == pytest.approx(0.9 * s.zero_shot_floor)
-    assert no_target == pytest.approx(0.9 * s.target_absent_penalty)
+    z = s.calibrate(0.9, "hate")
+    assert z == pytest.approx((0.9 - 0.3) / 0.7)
+    assert strong == pytest.approx(z)
+    assert weak == pytest.approx(z * s.zero_shot_floor)
+    assert no_target == pytest.approx(z * s.target_absent_penalty)
 
 
 def test_counter_speech_dampens_hate_scores():
@@ -52,7 +54,7 @@ def test_counter_speech_dampens_hate_scores():
     counter = fusion.score_categories(COUNTER, sig[1], zs[1], TAX.categories, TAX.scoring)
     assert hate["islamophobia"] > 0.75
     assert counter["islamophobia"] < 0.3
-    assert counter["counter_speech"] > 0.8
+    assert counter["counter_speech"] > 0.6
 
 
 def test_signal_and_blend_sources():

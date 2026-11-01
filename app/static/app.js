@@ -111,7 +111,7 @@ function render(r) {
 function renderGroups(cats) {
   const groups = {};
   cats.forEach((c) => (groups[c.group] ||= { label: c.group_label, items: [] }).items.push(c));
-  const order = ["hate", "harm", "rhetoric", "prosocial"];
+  const order = ["hate", "harm", "rhetoric", "prosocial", "context"];
   const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
   $("#groups").innerHTML = keys.map((g) => {
     const items = groups[g].items.sort((a, b) => b.peak - a.peak);
@@ -134,7 +134,7 @@ function openEvidence(id) {
   const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
   $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
   const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)}<div>${esc(e.text)}</div></div>`).join("")
+  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)}<div><b>${esc(e.text)}</b></div>${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
   $("#ev-body").innerHTML = stats + ev;
   $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
@@ -196,7 +196,7 @@ function renderTranscript(segs) {
   const multi = (report.overall.speakers || []).length > 1;
   const th = { low: 0.35, medium: 0.55, high: 0.75 };
   const lvl = (v) => (v >= th.high ? "high" : v >= th.medium ? "medium" : "low");
-  const labels = Object.fromEntries(report.overall.categories.filter((c) => c.group !== "prosocial").map((c) => [c.id, c.label]));
+  const labels = Object.fromEntries(report.overall.categories.filter((c) => !["prosocial", "context"].includes(c.group)).map((c) => [c.id, c.label]));
   $("#transcript").innerHTML = segs.map((s) => {
     const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([k, v]) => `<span class="tag ${lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");

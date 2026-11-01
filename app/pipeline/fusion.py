@@ -51,10 +51,18 @@ class ScoringSettings:
     flag_threshold: float = 0.55
     zero_shot_floor: float = 0.45
     target_absent_penalty: float = 0.6
-    counter_speech_dampening: float = 0.6
+    counter_speech_dampening: float = 0.8
+    reported_speech_dampening: float = 0.5
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
+    non_flag_groups: tuple = ("prosocial", "context")
+    # Zero-shot NLI says "yes" too readily. Per group, scores below the floor become 0 and the
+    # rest is stretched back to 0..1:  z' = (z - floor) / (1 - floor)
+    calibration_floor: dict = field(default_factory=lambda: {
+        "hate": 0.3, "harm": 0.3, "rhetoric": 0.5, "prosocial": 0.5, "context": 0.3})
+    # Categories are judged on a window of neighbouring sentences (same speaker), not one fragment.
+    context_window: dict = field(default_factory=lambda: {"min_words": 25, "max_segments": 4, "max_seconds": 40})
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ScoringSettings":
@@ -67,12 +75,21 @@ class ScoringSettings:
         for k, v in d.items():
             if not hasattr(s, k):
                 continue
-            if k in ("corroborate_keys", "risk_groups"):
+            current = getattr(s, k)
+            if isinstance(current, tuple):
                 v = tuple(v)
-            elif k != "modality_weights":
+            elif isinstance(current, dict):
+                v = {**current, **(v or {})}
+            else:
                 v = float(v)
             setattr(s, k, v)
         return s
+
+    def calibrate(self, z: float, group: str) -> float:
+        floor = float(self.calibration_floor.get(group, 0.0))
+        if floor <= 0:
+            return z
+        return max(0.0, (z - floor) / (1.0 - floor))
 
 
 @dataclass
@@ -218,12 +235,21 @@ def tone_mismatch(sentiment: dict | None, audio: dict | None, face: dict | None,
 # --------------------------------------------------------------------------
 # Category scoring for one segment
 # --------------------------------------------------------------------------
+def corroboration_of(signals: dict[str, float], s: ScoringSettings) -> float:
+    return max((float(signals.get(k, 0.0)) for k in s.corroborate_keys), default=0.0)
+
+
 def score_category(cat: Category, text: str, signals: dict[str, float],
-                   zs: dict[str, float], s: ScoringSettings, counter: float = 0.0) -> float:
+                   zs: dict[str, float], s: ScoringSettings, counter: float = 0.0,
+                   reported: float = 0.0) -> float:
+    """text      : what the zero-shot model judged (the context window) - used for targets
+    signals    : dedicated classifier outputs for *this* segment (localises window scores)
+    counter    : counter-speech score of the window (already adjusted for hate signals)
+    reported   : how strongly the window is quoting / describing others' views"""
     zs_val = 0.0
     if cat.hypotheses:
-        zs_val = max((float(zs.get(h, 0.0)) for h in cat.hypotheses), default=0.0)
-        corroboration = max((float(signals.get(k, 0.0)) for k in s.corroborate_keys), default=0.0)
+        zs_val = s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.hypotheses), default=0.0), cat.group)
+        corroboration = corroboration_of(signals, s)
         if cat.corroborate:
             zs_val *= s.zero_shot_floor + (1.0 - s.zero_shot_floor) * corroboration
         if cat.mentions_target(text) is False:
@@ -231,6 +257,9 @@ def score_category(cat: Category, text: str, signals: dict[str, float],
         if cat.dampen and counter > 0:
             # Strong counter-speech with weak hate signals -> big reduction.
             zs_val *= 1.0 - s.counter_speech_dampening * counter * (1.0 - corroboration)
+        if reported > 0 and cat.group not in s.non_flag_groups:
+            # Describing or quoting a view is not holding it - unless the language itself is hateful.
+            zs_val *= 1.0 - s.reported_speech_dampening * reported * (1.0 - corroboration)
 
     if cat.source == "zero_shot":
         score = zs_val
@@ -244,13 +273,67 @@ def score_category(cat: Category, text: str, signals: dict[str, float],
     return clamp(score)
 
 
+def _zs_cat(cat_id: str, zs: dict[str, float], categories: list[Category], s: ScoringSettings) -> float:
+    cat = next((c for c in categories if c.id == cat_id), None)
+    if cat is None:
+        return 0.0
+    return s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.hypotheses), default=0.0), cat.group)
+
+
 def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
                      categories: list[Category], s: ScoringSettings) -> dict[str, float]:
-    counter_cat = next((c for c in categories if c.id == "counter_speech"), None)
-    counter = 0.0
-    if counter_cat is not None:
-        counter = max((float(zs.get(h, 0.0)) for h in counter_cat.hypotheses), default=0.0)
-    return {c.id: _r(score_category(c, text, signals, zs, s, counter)) for c in categories}
+    corroboration = corroboration_of(signals, s)
+    # Resolve "hateful AND condemning hate" contradictions with the dedicated hate/toxicity
+    # models: strong hate signals cancel the counter-speech reading, and vice versa below.
+    counter = _zs_cat("counter_speech", zs, categories, s) * (1.0 - 0.8 * corroboration)
+    reported = _zs_cat("reported_speech", zs, categories, s)
+    out = {c.id: _r(score_category(c, text, signals, zs, s, counter, reported)) for c in categories}
+    if "counter_speech" in out:
+        out["counter_speech"] = _r(counter)
+    return out
+
+
+# --------------------------------------------------------------------------
+# Context windows
+# --------------------------------------------------------------------------
+def build_windows(segments: list, min_words: int = 25, max_segments: int = 4,
+                  max_seconds: float = 40.0) -> list[list[int]]:
+    """Group consecutive segments of the same speaker into windows of at least
+    `min_words` words, so the zero-shot model judges a thought, not a fragment.
+    Accepts objects or dicts with start/end/text/speaker. Returns lists of indices."""
+    def get(seg, k):
+        return seg.get(k) if isinstance(seg, dict) else getattr(seg, k, None)
+
+    windows: list[list[int]] = []
+    words = 0
+    for i, seg in enumerate(segments):
+        n = len(str(get(seg, "text") or "").split())
+        if windows:
+            cur = windows[-1]
+            first = segments[cur[0]]
+            same_speaker = get(first, "speaker") == get(seg, "speaker")
+            fits = (len(cur) < max_segments and float(get(seg, "end")) - float(get(first, "start")) <= max_seconds)
+            if same_speaker and fits and words < min_words:
+                cur.append(i)
+                words += n
+                continue
+        windows.append([i])
+        words = n
+    # a short trailing window joins its predecessor when it can
+    if len(windows) > 1:
+        last, prev = windows[-1], windows[-2]
+        last_words = sum(len(str(get(segments[i], "text") or "").split()) for i in last)
+        span = float(get(segments[last[-1]], "end")) - float(get(segments[prev[0]], "start"))
+        if (last_words < min_words // 2 and get(segments[last[0]], "speaker") == get(segments[prev[0]], "speaker")
+                and len(prev) + len(last) <= max_segments + 1 and span <= max_seconds):
+            prev.extend(last)
+            windows.pop()
+    return windows
+
+
+def window_text(segments: list, idx: list[int]) -> str:
+    return " ".join(str(segments[i].get("text") if isinstance(segments[i], dict) else segments[i].text).strip()
+                    for i in idx)
 
 
 # --------------------------------------------------------------------------
@@ -270,7 +353,8 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
     audio_emotions = project_emotions((audio_out or {}).get("emotion"), SER_MAP)
     face_emotions = project_emotions((face_out or {}).get("expressions"), FACE_MAP)
     fused = fuse_emotions(text_emotions, audio_emotions, face_emotions, w)
-    cats = score_categories(seg["text"], text_out.get("signals", {}),
+    context = text_out.get("context") or seg["text"]
+    cats = score_categories(context, text_out.get("signals", {}),
                             text_out.get("zero_shot", {}), categories, s)
     top_text_emotions = sorted((text_out.get("emotions") or {}).items(), key=lambda kv: -kv[1])[:5]
 
@@ -281,6 +365,8 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
         "text": seg["text"],
         **({"original_text": seg["original_text"]} if seg.get("original_text") else {}),
         **({"speaker": seg["speaker"]} if seg.get("speaker") else {}),
+        **({"window": text_out["window"]} if text_out.get("window") is not None else {}),
+        **({"context": context} if context != seg["text"] else {}),
         "sentiment": {k: _r(v) for k, v in (text_out.get("sentiment") or {}).items()},
         "valence": _r(sentiment_valence(text_out.get("sentiment"))),
         "emotions_text_top": [{"label": k, "score": _r(v)} for k, v in top_text_emotions],
@@ -338,7 +424,15 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
         mean = sum(v * _dur(seg) for seg, v in scored) / total
         flagged = [(seg, v) for seg, v in scored if v >= s.flag_threshold]
         prevalence = sum(_dur(seg) for seg, _ in flagged) / total
-        evidence = sorted((x for x in scored if x[1] >= s.low), key=lambda x: -x[1])[:max_evidence]
+        evidence, seen_windows = [], set()
+        for seg, v in sorted((x for x in scored if x[1] >= s.low), key=lambda x: -x[1]):
+            w = seg.get("window", seg["id"])
+            if w in seen_windows:
+                continue
+            seen_windows.add(w)
+            evidence.append((seg, v))
+            if len(evidence) >= max_evidence:
+                break
         out.append({
             "id": c.id,
             "label": c.label,
@@ -351,7 +445,8 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
             "severity": severity(peak, s),
             "evidence": [{"segment_id": seg["id"], "start": seg["start"], "end": seg["end"],
                           "time": fmt_time(seg["start"]), "text": seg["text"], "score": _r(v),
-                          **({"speaker": seg["speaker"]} if seg.get("speaker") else {})}
+                          **({"speaker": seg["speaker"]} if seg.get("speaker") else {}),
+                          **({"context": seg["context"]} if seg.get("context") else {})}
                          for seg, v in evidence],
         })
     return out
@@ -418,7 +513,7 @@ def _profile(segments: list[dict], categories: list[Category], groups: dict[str,
                               "mean": _r(sum(v * d for v, d in vals) / total)}
 
     cats = aggregate_categories(segments, categories, groups, s)
-    flags = sorted((c for c in cats if c["group"] != "prosocial" and c["peak"] >= s.medium),
+    flags = sorted((c for c in cats if c["group"] not in s.non_flag_groups and c["peak"] >= s.medium),
                    key=lambda c: -c["peak"])
     risky = [c for c in cats if c["group"] in s.risk_groups]
     peak_max = max((c["peak"] for c in risky), default=0.0)
@@ -476,7 +571,7 @@ def aggregate_speakers(segments: list[dict], categories: list[Category], groups:
             "top_categories": [{"id": c["id"], "label": c["label"], "group": c["group"], "peak": c["peak"],
                                 "severity": c["severity"]}
                                for c in sorted(prof["categories"], key=lambda c: -c["peak"])
-                               if c["group"] != "prosocial"][:5],
+                               if c["group"] not in s.non_flag_groups][:5],
             "prosocial": [{"id": c["id"], "label": c["label"], "peak": c["peak"]}
                           for c in prof["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium],
             "delivery": prof["delivery"],
@@ -531,6 +626,11 @@ def summarize(report: dict, s: ScoringSettings) -> str:
             parts.append(f"Strongest example at {ev['time']}{who}: \"{quote}\"")
     else:
         parts.append("No hate-speech, harmful or manipulative category reached the medium threshold.")
+
+    rep = next((c for c in o["categories"] if c["id"] == "reported_speech"), None)
+    if rep and rep["prevalence"] >= 0.25:
+        parts.append(f"About {round(rep['prevalence'] * 100)}% of the speech quotes or describes other people's "
+                     "views; scores there were lowered, so check whether the speaker endorses or criticises them.")
 
     good = [c for c in o["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium]
     if good:

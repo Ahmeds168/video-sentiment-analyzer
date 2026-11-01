@@ -117,6 +117,18 @@ keep scores honest for the hate categories:
    strong counter-speech with weak hate signals lowers the score
    (`counter_speech_dampening`).
 
+4. **Context windows** — categories are judged on 2–4 neighbouring sentences of
+   the same speaker (≥ 25 words), never on a lone fragment. Each sentence keeps
+   its own toxicity signals, so a window score is localised to the sentence that
+   earned it. Evidence shows the sentence *and* its context.
+5. **Calibration** — zero-shot models say "yes" too easily, so each group has a
+   floor (`calibration_floor`): rhetoric and prosocial scores below 0.5 count as 0.
+6. **Contradictions** — a sentence can't be both hate and counter-speech: strong
+   hate/toxicity signals cancel the counter-speech reading, weak ones cancel the hate.
+7. **Quoting** — a *Speech context* detector spots when the speaker describes or
+   quotes others' views ("they teach that…") and lowers concern scores there,
+   unless the language itself is hateful.
+
 All weights and thresholds live at the top of `categories.yaml`.
 
 ## Use it online for free (Google Colab)

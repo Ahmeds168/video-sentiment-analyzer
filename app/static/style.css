@@ -107,6 +107,8 @@ video.audio-only { height: 54px; background: transparent; }
 .cat .fill { height: 100%; border-radius: 99px; background: var(--none); }
 .fill.low { background: var(--low); } .fill.medium { background: var(--medium); } .fill.high { background: var(--high); }
 .prosocial .fill:not(.none) { background: var(--good); }
+.context .fill:not(.none) { background: var(--accent); }
+.ctx { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 4px 6px; }
 
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
