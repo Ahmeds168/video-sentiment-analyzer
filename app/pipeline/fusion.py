@@ -53,7 +53,7 @@ class ScoringSettings:
     target_absent_penalty: float = 0.6
     counter_speech_dampening: float = 0.8
     reported_speech_dampening: float = 0.5
-    corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult")
+    corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult", "abuse_native")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
     non_flag_groups: tuple = ("prosocial", "context", "institutions")
@@ -401,6 +401,7 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
         "signals": {k: _r(v) for k, v in (text_out.get("signals") or {}).items()},
         "categories": cats,
         "zero_shot_skipped": bool(text_out.get("zero_shot_skipped", False)),
+        **({"abuse_terms": text_out["abuse_terms"]} if text_out.get("abuse_terms") else {}),
         "attribution": attribution,                 # own | possibly_quoted | quoted
         "attribution_source": source,               # auto | reviewer
         # raw window scores, kept so the report can be re-scored after a reviewer correction
@@ -476,6 +477,8 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
                           "time": fmt_time(seg["start"]), "text": seg["text"], "score": _r(v),
                           **({"speaker": seg["speaker"]} if seg.get("speaker") else {}),
                           **({"context": seg["context"]} if seg.get("context") else {}),
+                          **({"original_text": seg["original_text"]} if seg.get("original_text") else {}),
+                          **({"abuse_terms": [t["term"] for t in seg["abuse_terms"]]} if seg.get("abuse_terms") else {}),
                           "attribution": seg.get("attribution", "own"),
                           "attribution_source": seg.get("attribution_source", "auto")}
                          for seg, v in evidence],
@@ -754,7 +757,7 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
             "sentiment": seg.get("sentiment"), "emotions": seg.get("emotions_raw"),
             "signals": seg.get("signals", {}), "zero_shot": seg.get("zero_shot", {}),
             "zero_shot_skipped": seg.get("zero_shot_skipped", False),
-            "window": seg.get("window"), "context": seg.get("context"),
+            "window": seg.get("window"), "context": seg.get("context"), "abuse_terms": seg.get("abuse_terms"),
             "attribution_override": None if choice == "auto" else choice,
         }
         rebuilt = build_segment(

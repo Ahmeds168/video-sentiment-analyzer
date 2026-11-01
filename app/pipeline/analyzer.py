@@ -120,6 +120,16 @@ class VideoAnalyzer:
         emotions = self.text.emotions(texts)
         p(0.3, "Running toxicity, hate-speech and sarcasm models")
         signals = self.text.signals(texts)
+        abuse_terms: list[list[dict]] = [[] for _ in segments]
+        if self.s.enable_native_abuse:
+            from .abuse import load_lexicon
+
+            lexicon = load_lexicon(str(self.s.abuse_lexicon_path))
+            for i, seg in enumerate(segments):
+                # original-language words first: translation often softens or drops gaalis
+                score, matches = lexicon.scan(seg.original_text, seg.text)
+                signals[i]["abuse_native"] = score
+                abuse_terms[i] = matches
 
         cats = self.tax.categories
         always = fusion.all_hypotheses(cats, groups=list(self.tax.scoring.non_flag_groups))
@@ -148,7 +158,7 @@ class VideoAnalyzer:
         p(1.0, "Text analysis done")
         return [{"sentiment": sentiments[i], "emotions": emotions[i], "signals": signals[i],
                  "zero_shot": wzs[seg_window[i]], "zero_shot_skipped": seg_window[i] not in picked,
-                 "window": seg_window[i], "context": wtexts[seg_window[i]]}
+                 "window": seg_window[i], "context": wtexts[seg_window[i]], "abuse_terms": abuse_terms[i]}
                 for i in range(len(segments))]
 
     # ------------------------------------------------------------ full video

@@ -55,6 +55,8 @@ MODEL_LICENSES = {
                                     "commercial": False, "url": "https://huggingface.co/trpakov/vit-face-expression"},
     "speechbrain/spkrec-ecapa-voxceleb": {"license": "Apache-2.0", "commercial": True,
                                           "url": "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb"},
+    "Spectra abuse word list (Urdu/Punjabi/Hindi)": {"license": "own word list (config/abuse_lexicon.yaml)",
+                                                      "commercial": True, "url": ""},
     "pyannote/speaker-diarization-3.1": {"license": "MIT", "commercial": True,
                                          "url": "https://huggingface.co/pyannote/speaker-diarization-3.1"},
 }
@@ -68,6 +70,8 @@ class Settings:
     mode: str = field(default_factory=lambda: _env("MODE", "thorough"))          # thorough | fast
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", str(ROOT / "data"))))
     categories_path: Path = field(default_factory=lambda: Path(_env("CATEGORIES", str(ROOT / "config" / "categories.yaml"))))
+    abuse_lexicon_path: Path = field(default_factory=lambda: Path(_env("ABUSE_LEXICON", str(ROOT / "config" / "abuse_lexicon.yaml"))))
+    enable_native_abuse: bool = field(default_factory=lambda: _flag("ENABLE_NATIVE_ABUSE", True))
     max_upload_mb: int = field(default_factory=lambda: int(_env("MAX_UPLOAD_MB", "500")))
     password: str | None = field(default_factory=lambda: os.getenv("VSA_PASSWORD") or None)   # protects the whole app
     # research (default) = most accurate models; commercial = only models whose licences allow paid use
@@ -132,6 +136,7 @@ class Settings:
             "prosody": "librosa (pitch, loudness, pauses, speech rate)" if self.enable_audio else "off",
             "emotion_face": self.face_model if self.enable_visual else "off",
             "speakers": self.diarization_backend_label(),
+            "native_abuse": "Spectra abuse word list (Urdu/Punjabi/Hindi)" if self.enable_native_abuse else "off",
         }
 
     def credits(self) -> list[dict]:

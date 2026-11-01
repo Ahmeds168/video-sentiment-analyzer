@@ -137,7 +137,7 @@ function openEvidence(id) {
   const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
   $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
   const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
+  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
   $("#ev-body").innerHTML = stats + ev;
   $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));

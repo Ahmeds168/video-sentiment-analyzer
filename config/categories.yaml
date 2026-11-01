@@ -29,7 +29,7 @@ settings:
   target_absent_penalty: 0.6
   counter_speech_dampening: 0.8   # condemning hate is not hate (unless the language itself is hateful)
   reported_speech_dampening: 0.5  # quoting/describing a view is not holding it
-  corroborate_keys: [identity_attack, hate, toxicity, insult]
+  corroborate_keys: [identity_attack, hate, toxicity, insult, abuse_native]
   modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
   risk_groups: [hate, harm]
   non_flag_groups: [prosocial, context, institutions]   # shown, but never raised as concerns or risk
@@ -260,6 +260,12 @@ categories:
     group: harm
     source: signal
     signal: severe_toxicity
+
+  - id: native_abuse
+    label: Abusive language (Urdu / Punjabi / Hindi)
+    group: harm
+    source: signal
+    signal: abuse_native       # word list in config/abuse_lexicon.yaml, matched on the original language
 
   - id: profanity
     label: Profanity / obscenity
