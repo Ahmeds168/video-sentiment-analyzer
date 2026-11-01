@@ -63,7 +63,7 @@ function renderGroups(cats) {
   $("#groups").innerHTML = keys.map((g) => {
     const items = groups[g].items.sort((a, b) => b.peak - a.peak);
     const row = (c, hidden) => `<div class="cat${hidden ? " extra" : ""}" data-cat="${c.id}" ${hidden ? "hidden" : ""}>
-        <span class="name">${esc(c.label)}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} ${c.group === "visual" ? "range" : "seg"}</span>` : ""}</span>
+        <span class="name">${esc(c.label)}${c.dismissed ? ` <span class="muted small">· ${READ_ONLY ? "checked: not present" : "dismissed by you"}</span>` : ""}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} ${c.group === "visual" ? "range" : "seg"}</span>` : ""}</span>
         <span class="val">${c.peak.toFixed(2)}</span>
         <span class="track"><span class="fill ${c.severity}" style="width:${Math.max(2, c.peak * 100)}%"></span></span></div>`;
     const visible = items.filter((c, i) => i < 6 || c.peak >= 0.35);
@@ -92,7 +92,11 @@ function openEvidence(id) {
     : `<p class="muted">No segment scored above the low threshold.</p>`;
   const below = c.peak < (report.overall.thresholds?.medium ?? 0.55)
     ? `<p class="note">Not flagged: this score is below the flag threshold. The moment below is shown only because it scored highest in this category.</p>` : "";
-  $("#ev-body").innerHTML = below + stats + spans + ev;
+  const review = !vis ? "" : c.dismissed
+    ? `<p class="note">${READ_ONLY ? "A reviewer checked the video and this content is not present." : "You marked this as not in the video."}</p>${READ_ONLY ? "" : `<button class="btn ghost vis-fix" data-v="auto">Restore this flag</button>`}`
+    : (!READ_ONLY && c.peak > 0 ? `<p class="small muted">Checked the moments above and it isn't there?</p><button class="btn ghost vis-fix" data-v="dismissed">Not in the video: dismiss this flag</button>` : "");
+  $("#ev-body").innerHTML = (c.dismissed ? "" : below + stats + spans + ev) + review;
+  $("#ev-body").querySelector(".vis-fix")?.addEventListener("click", (e) => setVisual(c.id, e.target.dataset.v, e.target));
   $("#ev-body").querySelectorAll(".ev, .thumb, .jump").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); seek(+el.dataset.t); }));
   $("#evidence").showModal();
 }
@@ -221,6 +225,21 @@ function attBadge(x) {
   if (x.attribution === "possibly_quoted") return `<span class="att-badge maybe">Possibly quoting${by}</span>`;
   if (x.attribution === "own" && by) return `<span class="att-badge own">Own view${by}</span>`;
   return "";
+}
+
+async function setVisual(cid, value, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report, overrides: { [`visual:${cid}`]: value } }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    $("#evidence").close();
+    const y = window.scrollY; render(j, true); window.scrollTo({ top: y });
+  } catch (e) {
+    alert("Could not update: " + e.message);
+    btn.disabled = false;
+  }
 }
 
 async function setAttribution(sel) {

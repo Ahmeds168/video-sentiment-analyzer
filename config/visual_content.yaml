@@ -53,6 +53,12 @@ categories:
     prompts:
       - "a photo of a naked person"
       - "an explicit sexual photo"
+    # CLIP alone mistakes close-up faces, bare arms, skin-coloured backgrounds and blur for
+    # nudity, so a dedicated nudity classifier must agree: the frame keeps the LOWER of the two.
+    verify:
+      model: nsfw
+      floor: 0.4         # nudity-classifier probability below this -> 0
+      full_at: 0.9       # at or above this -> full score
 
   - id: self_harm_imagery
     label: Self-harm imagery
@@ -93,5 +99,11 @@ neutral_prompts:
   - "a photo of a person holding a pen or a remote control"
   - "a photo of a person pointing a finger while talking"
   - "a photo of a person wearing a sleeveless top or swimwear in an ordinary setting"
+  - "a close-up photo of a person's face"
+  - "a photo of a bald man"
+  - "a photo of a man with a beard"
+  - "a blurry photo"
+  - "a photo of skin-coloured or beige background"
+  - "a photo of a baby or a child in ordinary clothes"
   - "a photo of a television talk show with several guests"
   - "a cartoon or animation"

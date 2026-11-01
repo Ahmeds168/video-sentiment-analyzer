@@ -26,6 +26,13 @@ def blurred_thumbnail(rgb_image, width: int = 112, radius: float = 7) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+def verified_score(clip_score: float, check_prob: float, verify: dict) -> float:
+    """Both models must agree: keep the lower of CLIP's score and the rescaled classifier probability."""
+    floor, full = float(verify.get("floor", 0.4)), float(verify.get("full_at", 0.9))
+    second = min(1.0, max(0.0, (check_prob - floor) / max(1e-6, full - floor)))
+    return round(min(clip_score, second), 4)
+
+
 def sample_times(duration: float, interval: float, max_frames: int) -> tuple[list[float], float]:
     if duration <= 0:
         return [], interval
@@ -43,6 +50,8 @@ class VisualContentAnalyzer:
         self.device = device
         self.cfg = config
         self._pipe = None
+        self._nsfw = None
+        self.verify = {c["id"]: c["verify"] for c in config["categories"] if c.get("verify")}
         self.prompts = [p for c in config["categories"] for p in c["prompts"]] + list(config.get("neutral_prompts", []))
 
     @property
@@ -53,6 +62,35 @@ class VisualContentAnalyzer:
             self._pipe = pipeline("zero-shot-image-classification", model=self.s.visual_content_model,
                                   device=0 if self.device == "cuda" else -1)
         return self._pipe
+
+    @property
+    def nsfw(self):
+        if self._nsfw is None:
+            from transformers import pipeline
+
+            self._nsfw = pipeline("image-classification", model=self.s.nsfw_model,
+                                  device=0 if self.device == "cuda" else -1)
+        return self._nsfw
+
+    def _nsfw_probs(self, images) -> list[float]:
+        out = self.nsfw(images, batch_size=16)
+        if out and isinstance(out[0], dict):
+            out = [out]
+        return [next((float(d["score"]) for d in o if d["label"].lower() in ("nsfw", "porn", "sexy", "hentai")), 0.0)
+                for o in out]
+
+    def _verify(self, images, scores_list):
+        """Run the second-opinion model only on frames CLIP flagged for a verified category."""
+        if not self.verify or getattr(self.s, "nsfw_model", "off") == "off":
+            return
+        idx = [i for i, sc in enumerate(scores_list) if any(sc.get(cid, 0.0) > 0 for cid in self.verify)]
+        if not idx:
+            return
+        probs = self._nsfw_probs([images[i] for i in idx])
+        for i, p in zip(idx, probs):
+            for cid, rule in self.verify.items():
+                if scores_list[i].get(cid, 0.0) > 0:
+                    scores_list[i][cid] = verified_score(scores_list[i][cid], p, rule)
 
     def _classify(self, images) -> list[dict[str, float]]:
         out = self.pipe(images, candidate_labels=self.prompts, batch_size=16)
@@ -77,8 +115,9 @@ class VisualContentAnalyzer:
             def flush():
                 if not batch_img:
                     return
-                for t, img, probs in zip(batch_t, batch_img, self._classify(batch_img)):
-                    scores = frame_category_scores(probs, self.cfg)
+                all_scores = [frame_category_scores(p, self.cfg) for p in self._classify(batch_img)]
+                self._verify(batch_img, all_scores)
+                for t, img, scores in zip(batch_t, batch_img, all_scores):
                     frames.append({"t": t, "scores": scores})
                     if max(scores.values(), default=0.0) >= low:
                         thumbs[str(t)] = blurred_thumbnail(img, width, radius)

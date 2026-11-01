@@ -59,6 +59,8 @@ MODEL_LICENSES = {
                                                       "commercial": True, "url": ""},
     "openai/clip-vit-base-patch32": {"license": "MIT (model card describes research use; review before launch)",
                                      "commercial": True, "url": "https://huggingface.co/openai/clip-vit-base-patch32"},
+    "Falconsai/nsfw_image_detection": {"license": "Apache-2.0", "commercial": True,
+                                       "url": "https://huggingface.co/Falconsai/nsfw_image_detection"},
     "pyannote/speaker-diarization-3.1": {"license": "MIT", "commercial": True,
                                          "url": "https://huggingface.co/pyannote/speaker-diarization-3.1"},
 }
@@ -115,6 +117,8 @@ class Settings:
     speech_emotion_model: str = field(default_factory=lambda: _env("SER_MODEL", "superb/wav2vec2-base-superb-er"))
     face_model: str = field(default_factory=lambda: _env("FACE_MODEL", "trpakov/vit-face-expression"))
     visual_content_model: str = field(default_factory=lambda: _env("VISUAL_CONTENT_MODEL", "openai/clip-vit-base-patch32"))
+    # second opinion for nudity: CLIP alone confuses skin, close-ups and blur with nudity ("off" to skip)
+    nsfw_model: str = field(default_factory=lambda: _env("NSFW_MODEL", "Falconsai/nsfw_image_detection"))
 
     def __post_init__(self):
         if self.license_profile not in ("research", "commercial"):
@@ -150,6 +154,7 @@ class Settings:
             "speakers": self.diarization_backend_label(),
             "native_abuse": "Spectra abuse word list (Urdu/Punjabi/Hindi)" if self.enable_native_abuse else "off",
             "visual_content": self.visual_content_model if self.enable_visual_content else "off",
+            "nudity_check": self.nsfw_model if self.enable_visual_content and self.nsfw_model != "off" else "off",
         }
 
     def credits(self) -> list[dict]:

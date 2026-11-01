@@ -834,9 +834,15 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
     thumbs = visual.get("thumbs") or {}
     gap = float(vcfg.get("merge_gap_seconds", 3)) + 1e-6
     persist = int(vcfg.get("min_consecutive", 1))
+    dismissed = set(visual.get("dismissed") or [])
     out = []
     for c in vcfg.get("categories", []):
         cid = c["id"]
+        if cid in dismissed:      # a reviewer checked the video: this content isn't there
+            out.append({"id": cid, "label": c.get("label", cid), "group": "visual", "group_label": "Visual content",
+                        "peak": 0.0, "mean": 0.0, "prevalence": 0.0, "flagged_segments": 0, "quoted_flagged": 0,
+                        "severity": "none", "intervals": [], "evidence": [], "dismissed": True})
+            continue
         raw = [(f["t"], float(f["scores"].get(cid, 0.0))) for f in frames]
         scored = _persistent(raw, persist, interval)
         peak = max((v for _, v in scored), default=0.0)
@@ -875,10 +881,23 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
     segs = report.get("segments") or []
     if segs and "zero_shot" not in segs[0]:
         raise ValueError("This report was made by an older version and can't be re-scored. Analyse the video again.")
-    wanted = {str(k): v for k, v in (overrides or {}).items()}
+    wanted = {str(k): v for k, v in (overrides or {}).items() if not str(k).startswith("visual:")}
     for v in wanted.values():
         if v not in ("quoted", "own", "auto"):
             raise ValueError(f"attribution must be quoted, own or auto, not {v!r}")
+    # visual flags a reviewer marks as not in the video: {"visual:nudity": "dismissed" | "auto"}
+    visual = report.get("visual")
+    vis_over = {str(k)[7:]: v for k, v in (overrides or {}).items() if str(k).startswith("visual:")}
+    if vis_over:
+        if not visual:
+            raise ValueError("This report has no visual results to correct")
+        known = {c["id"] for c in (visual_cfg or {}).get("categories", [])}
+        dismissed = set(visual.get("dismissed") or [])
+        for cid, v in vis_over.items():
+            if cid not in known or v not in ("dismissed", "auto"):
+                raise ValueError(f"visual correction must be dismissed or auto for a known category, not {cid}={v!r}")
+            (dismissed.add if v == "dismissed" else dismissed.discard)(cid)
+        visual = {**visual, "dismissed": sorted(dismissed)}
     new = []
     for seg in segs:
         sid = str(seg["id"])
@@ -901,4 +920,4 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
         rebuilt["emotions"]["text"] = seg.get("emotions", {}).get("text")
         new.append(rebuilt)
     meta = dict(report.get("meta") or {})
-    return build_report(meta, new, categories, groups, s, visual=report.get("visual"), visual_cfg=visual_cfg)
+    return build_report(meta, new, categories, groups, s, visual=visual, visual_cfg=visual_cfg)

@@ -8,7 +8,7 @@ import pytest
 from app.config import Settings, load_taxonomy, load_visual_config
 from app.pipeline import fusion
 from app.pipeline.analyzer import VideoAnalyzer
-from app.pipeline.visual_content import blurred_thumbnail, sample_times
+from app.pipeline.visual_content import VisualContentAnalyzer as RealVisualContent, blurred_thumbnail, sample_times
 from tests.fakes import FakeAudio, FakeDiarizer, FakeText, FakeTranscriber, FakeVisual, FakeVisualContent
 from tests.test_pipeline import media  # noqa: F401
 
@@ -130,3 +130,54 @@ def test_persistence_drops_isolated_spikes_but_keeps_steady_scenes():
 def test_neutral_prompts_cover_common_look_alikes():
     neutral = " ".join(VCFG["neutral_prompts"])
     assert "microphone" in neutral and "mobile phone" in neutral and VCFG["interval_seconds"] == 1
+
+
+def test_nudity_needs_the_second_model_to_agree():
+    from app.pipeline.visual_content import verified_score
+    rule = VCFG["categories"][[c["id"] for c in VCFG["categories"]].index("nudity")]["verify"]
+    assert verified_score(1.0, 0.05, rule) == 0.0        # CLIP sure, nudity model says normal -> dropped
+    assert verified_score(1.0, 0.95, rule) == 1.0        # both agree -> kept
+    assert verified_score(0.3, 0.95, rule) == 0.3        # never raises CLIP's own score
+    assert 0.4 < verified_score(1.0, 0.65, rule) < 0.6
+
+    vc = RealVisualContent(Settings(device="cpu"), "cpu", VCFG)
+    seen = []
+    vc._nsfw_probs = lambda imgs: seen.append(len(imgs)) or [0.02, 0.97][:len(imgs)]
+    scores = [{"nudity": 1.0, "weapons": 0.0}, {"nudity": 0.9, "weapons": 0.0}, {"nudity": 0.0, "weapons": 0.8}]
+    vc._verify(["a", "b", "c"], scores)
+    assert seen == [2]                                   # only frames CLIP flagged for nudity are re-checked
+    assert scores[0]["nudity"] == 0.0 and scores[1]["nudity"] == 0.9 and scores[2]["weapons"] == 0.8
+
+
+def test_nudity_check_can_be_turned_off():
+    s = Settings(device="cpu"); s.nsfw_model = "off"
+    vc = RealVisualContent(s, "cpu", VCFG)
+    vc._nsfw_probs = lambda imgs: (_ for _ in ()).throw(AssertionError("should not run"))
+    scores = [{"nudity": 1.0}]
+    vc._verify(["a"], scores)
+    assert scores[0]["nudity"] == 1.0
+    assert "Falconsai/nsfw_image_detection" in Settings(device="cpu").model_names().values()
+
+
+def test_reviewer_can_dismiss_and_restore_a_visual_flag():
+    vis = FakeVisualContent(config=VCFG, hot={"nudity": [(10, 20)], "weapons": [(30, 40)]}).analyze("x", 60, S.low)
+    rep = fusion.build_report({"duration": 60}, [], TAX.categories, TAX.groups, S, visual=vis, visual_cfg=VCFG)
+    assert {f["id"] for f in rep["overall"]["flags"]} == {"nudity", "weapons"}
+
+    fixed = fusion.rescore_report(rep, {"visual:nudity": "dismissed"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
+    cats = {c["id"]: c for c in fixed["overall"]["categories"]}
+    assert cats["nudity"]["dismissed"] and cats["nudity"]["peak"] == 0 and cats["nudity"]["evidence"] == []
+    assert {f["id"] for f in fixed["overall"]["flags"]} == {"weapons"}
+    assert "Nudity" not in fixed["overall"]["summary"]
+    assert fixed["visual"]["dismissed"] == ["nudity"]
+
+    # the dismissal survives a later, unrelated re-score, and can be undone
+    again = fusion.rescore_report(fixed, {}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
+    assert {f["id"] for f in again["overall"]["flags"]} == {"weapons"}
+    back = fusion.rescore_report(again, {"visual:nudity": "auto"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
+    assert {f["id"] for f in back["overall"]["flags"]} == {"nudity", "weapons"}
+
+    with pytest.raises(ValueError):
+        fusion.rescore_report(rep, {"visual:nope": "dismissed"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
+    with pytest.raises(ValueError):
+        fusion.rescore_report(rep, {"visual:nudity": "maybe"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
