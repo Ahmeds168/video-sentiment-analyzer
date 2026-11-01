@@ -17,6 +17,7 @@ class Job:
     path: Path
     filename: str
     mode: str
+    num_speakers: int | None = None
     status: str = "queued"          # queued | running | done | error
     progress: float = 0.0
     stage: str = "Waiting in queue"
@@ -26,7 +27,8 @@ class Job:
     finished: float | None = None
 
     def public(self, include_result: bool = True) -> dict:
-        d = {"id": self.id, "filename": self.filename, "mode": self.mode, "status": self.status,
+        d = {"id": self.id, "filename": self.filename, "mode": self.mode, "num_speakers": self.num_speakers,
+             "status": self.status,
              "progress": round(self.progress, 3), "stage": self.stage, "error": self.error,
              "created": self.created, "finished": self.finished}
         if include_result and self.result is not None:
@@ -51,8 +53,8 @@ class JobManager:
                 self._analyzer = self._factory()
             return self._analyzer
 
-    def submit(self, path: Path, filename: str, mode: str) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode)
+    def submit(self, path: Path, filename: str, mode: str, num_speakers: int | None = None) -> Job:
+        job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode, num_speakers=num_speakers)
         with self._lock:
             self._jobs[job.id] = job
         self._pool.submit(self._run, job)
@@ -80,7 +82,7 @@ class JobManager:
         try:
             with self.model_lock:
                 result = self.analyzer.analyze(job.path, mode=job.mode, filename=job.filename,
-                                               progress=progress)
+                                               progress=progress, num_speakers=job.num_speakers)
             result["meta"]["job_id"] = job.id
             result["meta"]["stored_path"] = str(job.path)
             (self.s.results_dir / f"{job.id}.json").write_text(json.dumps(result), encoding="utf-8")

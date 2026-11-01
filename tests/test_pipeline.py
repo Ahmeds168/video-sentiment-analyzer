@@ -8,7 +8,7 @@ from app.config import Settings, load_taxonomy
 from app.pipeline import fusion
 from app.pipeline.analyzer import VideoAnalyzer
 from app.pipeline.transcribe import Segment, merge_short
-from tests.fakes import COUNTER, HATEFUL, NEUTRAL, FakeAudio, FakeText, FakeTranscriber, FakeVisual
+from tests.fakes import COUNTER, HATEFUL, NEUTRAL, FakeAudio, FakeText, FakeDiarizer, FakeTranscriber, FakeVisual
 
 TAX = load_taxonomy()
 
@@ -100,7 +100,7 @@ def media(tmp_path):
 
 def make_analyzer(text=None, **kw):
     return VideoAnalyzer(Settings(device="cpu", **kw), TAX, text=text or FakeText(), audio=FakeAudio(),
-                         visual=FakeVisual(), transcriber=FakeTranscriber())
+                         visual=FakeVisual(), transcriber=FakeTranscriber(), diarizer=FakeDiarizer())
 
 
 def test_full_pipeline_report(media):

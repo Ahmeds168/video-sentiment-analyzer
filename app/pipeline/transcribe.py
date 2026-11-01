@@ -3,10 +3,18 @@
 For non-English speech we run Whisper twice: once to transcribe the original
 language (shown to the user) and once with task="translate" to get English
 text, which the English-trained classifiers analyse far more accurately.
+Word timestamps are kept so segments can be split at speaker changes.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Word:
+    start: float
+    end: float
+    text: str            # includes Whisper's leading space, e.g. " hello"
 
 
 @dataclass
@@ -16,6 +24,8 @@ class Segment:
     end: float
     text: str
     original_text: str | None = None
+    words: list[Word] = field(default_factory=list)
+    speaker: str | None = None
 
     @property
     def duration(self) -> float:
@@ -29,26 +39,31 @@ class Segment:
         d = {"id": self.id, "start": self.start, "end": self.end, "text": self.text}
         if self.original_text:
             d["original_text"] = self.original_text
+        if self.speaker:
+            d["speaker"] = self.speaker
         return d
 
 
 def merge_short(segments: list[Segment], min_dur: float = 1.2, min_words: int = 3,
                 max_dur: float = 25.0) -> list[Segment]:
     """Glue tiny fragments ("Yes.", "Okay so") onto their neighbour so each
-    segment carries enough context for the classifiers."""
+    segment carries enough context for the classifiers. Never merges across
+    speakers."""
     merged: list[Segment] = []
     for seg in segments:
         text = seg.text.strip()
         if not text:
             continue
-        seg = Segment(seg.id, seg.start, seg.end, text, seg.original_text)
+        seg = Segment(seg.id, seg.start, seg.end, text, seg.original_text, list(seg.words), seg.speaker)
         if merged:
             prev = merged[-1]
             tiny = seg.duration < min_dur or seg.n_words < min_words
             prev_tiny = prev.duration < min_dur or prev.n_words < min_words
-            if (tiny or prev_tiny) and (seg.end - prev.start) <= max_dur:
+            if ((tiny or prev_tiny) and prev.speaker == seg.speaker
+                    and (seg.end - prev.start) <= max_dur):
                 prev.end = seg.end
                 prev.text = f"{prev.text} {seg.text}"
+                prev.words.extend(seg.words)
                 if prev.original_text or seg.original_text:
                     prev.original_text = f"{prev.original_text or ''} {seg.original_text or ''}".strip()
                 continue
@@ -85,8 +100,11 @@ class Transcriber:
     def _run(self, wav_path: str, task: str, language: str | None = None):
         segments, info = self.model.transcribe(
             wav_path, task=task, language=language, beam_size=self.beam_size,
-            vad_filter=True, condition_on_previous_text=False)
-        segs = [Segment(i, float(s.start), float(s.end), s.text.strip()) for i, s in enumerate(segments)]
+            vad_filter=True, condition_on_previous_text=False, word_timestamps=True)
+        segs = []
+        for s in segments:
+            words = [Word(float(w.start), float(w.end), w.word) for w in (s.words or [])]
+            segs.append(Segment(len(segs), float(s.start), float(s.end), s.text.strip(), words=words))
         return [s for s in segs if s.text], info
 
     def transcribe(self, wav_path: str, translate: bool = True) -> dict:
@@ -99,12 +117,18 @@ class Transcriber:
             translated = True
             if not analysis:  # translation failed -> fall back to original text
                 analysis, translated = original, False
-        analysis = merge_short(analysis)
-        if translated:
-            attach_original(analysis, original)
         return {
             "language": language,
             "language_probability": round(float(info.language_probability), 3),
             "translated": translated,
-            "segments": analysis,
+            "segments": analysis,        # raw Whisper segments (merged after diarization)
+            "original_segments": original if translated else None,
         }
+
+
+def finalize_segments(result: dict) -> list[Segment]:
+    """Merge tiny fragments and attach original-language text."""
+    segs = merge_short(result["segments"])
+    if result.get("original_segments"):
+        attach_original(segs, result["original_segments"])
+    return segs

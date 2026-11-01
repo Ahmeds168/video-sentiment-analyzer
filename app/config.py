@@ -35,6 +35,13 @@ class Settings:
     batch_size: int = field(default_factory=lambda: int(_env("BATCH_SIZE", "16")))
     frames_per_segment: int = field(default_factory=lambda: int(_env("FRAMES_PER_SEGMENT", "3")))
 
+    # --- speaker separation -------------------------------------------------
+    diarization: str = field(default_factory=lambda: _env("DIARIZATION", "auto"))   # auto | embedding | pyannote | off
+    hf_token: str | None = field(default_factory=lambda: os.getenv("VSA_HF_TOKEN") or os.getenv("HF_TOKEN") or None)
+    num_speakers: int = field(default_factory=lambda: int(_env("NUM_SPEAKERS", "0")))   # 0 = detect automatically
+    max_speakers: int = field(default_factory=lambda: int(_env("MAX_SPEAKERS", "8")))
+    diarization_threshold: float = field(default_factory=lambda: float(_env("DIARIZATION_THRESHOLD", "0.65")))
+
     # --- models ------------------------------------------------------------
     whisper_model: str = field(default_factory=lambda: _env("WHISPER_MODEL", "small"))
     sentiment_model: str = field(default_factory=lambda: _env("SENTIMENT_MODEL", "cardiffnlp/twitter-roberta-base-sentiment-latest"))
@@ -65,7 +72,16 @@ class Settings:
             "zero_shot": self.zero_shot_model,
             "emotion_voice": self.speech_emotion_model,
             "emotion_face": self.face_model,
+            "speakers": self.diarization_backend_label(),
         }
+
+    def diarization_backend_label(self) -> str:
+        backend = self.diarization
+        if backend == "auto":
+            backend = "pyannote" if self.hf_token else "embedding"
+        return {"pyannote": "pyannote/speaker-diarization-3.1",
+                "embedding": "speechbrain/spkrec-ecapa-voxceleb + agglomerative clustering",
+                "off": "off"}.get(backend, backend)
 
 
 @lru_cache(maxsize=1)

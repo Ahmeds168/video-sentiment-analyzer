@@ -278,6 +278,7 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
         "end": _r(seg["end"], 2),
         "text": seg["text"],
         **({"original_text": seg["original_text"]} if seg.get("original_text") else {}),
+        **({"speaker": seg["speaker"]} if seg.get("speaker") else {}),
         "sentiment": {k: _r(v) for k, v in (text_out.get("sentiment") or {}).items()},
         "valence": _r(sentiment_valence(text_out.get("sentiment"))),
         "emotions_text_top": [{"label": k, "score": _r(v)} for k, v in top_text_emotions],
@@ -347,7 +348,8 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
             "flagged_segments": len(flagged),
             "severity": severity(peak, s),
             "evidence": [{"segment_id": seg["id"], "start": seg["start"], "end": seg["end"],
-                          "time": fmt_time(seg["start"]), "text": seg["text"], "score": _r(v)}
+                          "time": fmt_time(seg["start"]), "text": seg["text"], "score": _r(v),
+                          **({"speaker": seg["speaker"]} if seg.get("speaker") else {})}
                          for seg, v in evidence],
         })
     return out
@@ -389,13 +391,9 @@ def aggregate_face(segments: list[dict]) -> dict | None:
     }
 
 
-def build_report(meta: dict, segments: list[dict], categories: list[Category],
-                 groups: dict[str, str], s: ScoringSettings) -> dict:
-    if not segments:
-        return {"meta": meta, "segments": [], "overall": {
-            "summary": "No speech was detected in this file, so there was nothing to analyse.",
-            "risk_score": 0, "risk_level": "none", "categories": [], "flags": []}}
-
+def _profile(segments: list[dict], categories: list[Category], groups: dict[str, str],
+             s: ScoringSettings) -> dict:
+    """All aggregate statistics for a set of segments (whole video or one speaker)."""
     total = sum(_dur(x) for x in segments)
     sent_avg = _weighted_mean([(seg["sentiment"], _dur(seg)) for seg in segments]) or {}
     share = {"negative": 0.0, "neutral": 0.0, "positive": 0.0}
@@ -424,10 +422,9 @@ def build_report(meta: dict, segments: list[dict], categories: list[Category],
     peak_max = max((c["peak"] for c in risky), default=0.0)
     prev_max = max((c["prevalence"] for c in risky), default=0.0)
     risk = clamp(0.8 * peak_max + 0.2 * prev_max)
-
     mismatches = [seg["tone_mismatch"] for seg in segments if seg.get("tone_mismatch") is not None]
 
-    overall = {
+    return {
         "sentiment": {"average": sent_avg, "time_share": {k: _r(v) for k, v in share.items()},
                       "dominant": dominant},
         "emotions": {
@@ -445,6 +442,56 @@ def build_report(meta: dict, segments: list[dict], categories: list[Category],
         "risk_score": int(round(risk * 100)),
         "risk_level": severity(risk, s),
     }
+
+
+def aggregate_speakers(segments: list[dict], categories: list[Category], groups: dict[str, str],
+                       s: ScoringSettings) -> list[dict]:
+    """One compact profile per speaker, in order of first appearance."""
+    order: list[str] = []
+    for seg in segments:
+        if seg.get("speaker") and seg["speaker"] not in order:
+            order.append(seg["speaker"])
+    total = sum(_dur(x) for x in segments) or 1.0
+    out = []
+    for spk in order:
+        segs = [x for x in segments if x.get("speaker") == spk]
+        prof = _profile(segs, categories, groups, s)
+        fused = prof["emotions"]["fused"] or {}
+        top_emotion = max(((k, v) for k, v in fused.items() if k != "neutral"), key=lambda kv: kv[1], default=None)
+        out.append({
+            "id": spk,
+            "label": spk,
+            "segments": len(segs),
+            "speaking_time": _r(sum(_dur(x) for x in segs), 2),
+            "share": _r(sum(_dur(x) for x in segs) / total, 3),
+            "first_seen": segs[0]["start"],
+            "sentiment": prof["sentiment"],
+            "emotions": fused,
+            "top_emotion": None if top_emotion is None else {"label": top_emotion[0], "score": _r(top_emotion[1])},
+            "risk_score": prof["risk_score"],
+            "risk_level": prof["risk_level"],
+            "flags": prof["flags"],
+            "top_categories": [{"id": c["id"], "label": c["label"], "group": c["group"], "peak": c["peak"],
+                                "severity": c["severity"]}
+                               for c in sorted(prof["categories"], key=lambda c: -c["peak"])
+                               if c["group"] != "prosocial"][:5],
+            "prosocial": [{"id": c["id"], "label": c["label"], "peak": c["peak"]}
+                          for c in prof["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium],
+            "delivery": prof["delivery"],
+            "face": prof["face"],
+        })
+    return out
+
+
+def build_report(meta: dict, segments: list[dict], categories: list[Category],
+                 groups: dict[str, str], s: ScoringSettings) -> dict:
+    if not segments:
+        return {"meta": meta, "segments": [], "overall": {
+            "summary": "No speech was detected in this file, so there was nothing to analyse.",
+            "risk_score": 0, "risk_level": "none", "categories": [], "flags": [], "speakers": []}}
+
+    overall = _profile(segments, categories, groups, s)
+    overall["speakers"] = aggregate_speakers(segments, categories, groups, s)
     report = {"meta": meta, "overall": overall, "segments": segments}
     overall["summary"] = summarize(report, s)
     return report
@@ -478,13 +525,26 @@ def summarize(report: dict, s: ScoringSettings) -> str:
         if first and first["evidence"]:
             ev = first["evidence"][0]
             quote = ev["text"] if len(ev["text"]) <= 140 else ev["text"][:137] + "..."
-            parts.append(f"Strongest example at {ev['time']}: \"{quote}\"")
+            who = f" ({ev['speaker']})" if ev.get("speaker") else ""
+            parts.append(f"Strongest example at {ev['time']}{who}: \"{quote}\"")
     else:
         parts.append("No hate-speech, harmful or manipulative category reached the medium threshold.")
 
     good = [c for c in o["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium]
     if good:
         parts.append("Positive signals: " + ", ".join(c["label"].lower() for c in good[:3]) + ".")
+
+    speakers = o.get("speakers") or []
+    if len(speakers) > 1:
+        desc = ", ".join(f"{sp['label']} {round(sp['share'] * 100)}%" for sp in speakers)
+        parts.append(f"{len(speakers)} speakers detected (share of speaking time: {desc}).")
+        risky = [sp for sp in speakers if sp["flags"]]
+        if risky:
+            worst = max(risky, key=lambda sp: sp["risk_score"])
+            others = [sp for sp in speakers if sp is not worst]
+            calm = all(sp["risk_score"] < s.medium * 100 for sp in others)
+            parts.append(f"{worst['label']} has the highest risk score ({worst['risk_score']}/100"
+                         + (", the others stay below the medium threshold)." if calm else ")."))
 
     d = o.get("delivery")
     if d and d.get("raised_voice_ratio", 0) >= 0.15:

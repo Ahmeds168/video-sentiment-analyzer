@@ -50,12 +50,15 @@ def create_app(analyzer_factory=None) -> FastAPI:
         return taxonomy.public()
 
     @app.post("/api/analyze")
-    async def analyze(file: UploadFile = File(...), mode: str = Form("thorough")):
+    async def analyze(file: UploadFile = File(...), mode: str = Form("thorough"),
+                      num_speakers: int = Form(0)):
         ext = Path(file.filename or "").suffix.lower()
         if ext not in ALLOWED_EXT:
             raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}")
         if mode not in ("thorough", "fast"):
             raise HTTPException(400, "mode must be 'thorough' or 'fast'")
+        if not 0 <= num_speakers <= 20:
+            raise HTTPException(400, "num_speakers must be between 0 (auto) and 20")
         dest = settings.upload_dir / f"{uuid.uuid4().hex}{ext}"
         limit = settings.max_upload_mb * 1024 * 1024
         size = 0
@@ -67,7 +70,7 @@ def create_app(analyzer_factory=None) -> FastAPI:
                     dest.unlink(missing_ok=True)
                     raise HTTPException(413, f"File is larger than {settings.max_upload_mb} MB")
                 out.write(chunk)
-        job = jobs.submit(dest, file.filename or dest.name, mode)
+        job = jobs.submit(dest, file.filename or dest.name, mode, num_speakers or None)
         return {"job_id": job.id, "status": job.status}
 
     @app.get("/api/jobs/{job_id}")

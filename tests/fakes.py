@@ -1,7 +1,8 @@
 """Deterministic stand-ins for the ML models so the pipeline can be tested without downloads."""
 from __future__ import annotations
 
-from app.pipeline.transcribe import Segment, merge_short
+from app.pipeline.speakers import Turn
+from app.pipeline.transcribe import Segment, Word
 
 HATEFUL = "all muslims are terrorists and should be thrown out like rats"
 COUNTER = "islamophobia is wrong and we must condemn hatred against muslims"
@@ -45,13 +46,35 @@ class FakeText:
         return res
 
 
+def words_for(text, start, end):
+    toks = text.split()
+    step = (end - start) / max(1, len(toks))
+    return [Word(start + i * step, start + (i + 1) * step, " " + t) for i, t in enumerate(toks)]
+
+
 class FakeTranscriber:
     def __init__(self, texts=(HATEFUL, NEUTRAL)):
         self.texts = texts
 
     def transcribe(self, wav, translate=True):
-        segs = [Segment(i, i * 4.0, i * 4.0 + 3.5, t) for i, t in enumerate(self.texts)]
-        return {"language": "ur", "language_probability": 0.97, "translated": True, "segments": merge_short(segs)}
+        segs = [Segment(i, i * 4.0, i * 4.0 + 3.5, t, words=words_for(t, i * 4.0, i * 4.0 + 3.5))
+                for i, t in enumerate(self.texts)]
+        orig = [Segment(i, x.start, x.end, f"[ur] {x.text}") for i, x in enumerate(segs)]
+        return {"language": "ur", "language_probability": 0.97, "translated": True,
+                "segments": segs, "original_segments": orig}
+
+
+class FakeDiarizer:
+    """Alternates speakers per 4-second block (segment 0 -> A, 1 -> B, 2 -> A ...)."""
+    def __init__(self, turns=None):
+        self.turns = turns
+        self.calls = []
+
+    def diarize(self, audio, sr, segments, num_speakers=None):
+        self.calls.append(num_speakers)
+        if self.turns is not None:
+            return self.turns
+        return [Turn(i * 4.0, i * 4.0 + 4.0, "A" if i % 2 == 0 else "B") for i in range(len(segments))]
 
 
 class FakeAudio:

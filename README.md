@@ -1,8 +1,8 @@
 # Spectra — Detailed Sentiment Analysis for Spoken Video
 
 Upload a video of someone speaking. Spectra transcribes the speech, then reads
-**the words, the voice and the face** with nine machine-learning models and
-scores **44 categories** for every sentence — from misogyny, antisemitism and
+**the words, the voice and the face** with ten machine-learning models,
+**separates the speakers**, and scores **44 categories** for every sentence — from misogyny, antisemitism and
 Islamophobia to sarcasm, propaganda, threats and empathy — plus 28 emotions,
 vocal delivery and facial expression. Every flag links to the exact moment in
 the video that triggered it.
@@ -10,7 +10,10 @@ the video that triggered it.
 ## How it works
 
 ```
-video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript (+ English translation)
+video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript, word timings (+ English translation)
+  │                    │                          │
+  │                    ├─► speaker separation (ECAPA embeddings + clustering, or pyannote)
+  │                    │     └─► transcript split at every speaker change
   │                    │                          │
   │                    │                          ├─► sentiment (3)       RoBERTa
   │                    │                          ├─► emotions (28)       RoBERTa / GoEmotions
@@ -39,6 +42,28 @@ video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript
 | Fine categories | `MoritzLaurer/deberta-v3-base-zeroshot-v2.0` | each hypothesis in `config/categories.yaml` |
 | Voice emotion | `superb/wav2vec2-base-superb-er` | angry / happy / sad / neutral |
 | Face | OpenCV Haar cascade + `trpakov/vit-face-expression` | 7 facial expressions |
+| Speakers | `speechbrain/spkrec-ecapa-voxceleb` + agglomerative clustering (or `pyannote/speaker-diarization-3.1`) | who spoke when |
+
+## Speaker separation
+
+Every sentence is attributed to a speaker, and segments are split at the exact
+word where the speaker changes. The report then gives each speaker their own
+profile — speaking time, sentiment, strongest emotion, risk score, flagged
+categories and delivery — so you can see *who* said the harmful part. In the
+dashboard you can rename speakers ("Host", "Guest") and filter the transcript
+by speaker.
+
+* **Default (no account needed):** SpeechBrain ECAPA voice embeddings on 1.5 s
+  windows, clustered by cosine similarity. The number of speakers is detected
+  automatically.
+* **More accurate (handles overlapping speech better):** pyannote.
+  `pip install pyannote.audio`, accept the terms at
+  https://huggingface.co/pyannote/speaker-diarization-3.1, then set
+  `VSA_HF_TOKEN=<your token>`. It is picked automatically when the token is set.
+* If you know how many people speak, choose it in the upload form (or
+  `--speakers 2` on the CLI). This is the single biggest accuracy boost.
+* If speaker separation fails for any reason, the analysis still completes
+  without it and the report says why.
 
 **Non-English speech (e.g. Urdu, Sindhi, Arabic)** is transcribed in the original
 language *and* translated to English by Whisper. The English-trained
@@ -100,7 +125,7 @@ Requires Python 3.10+ and [FFmpeg](https://ffmpeg.org/download.html) on PATH.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # or the CUDA build
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu   # or the CUDA build
 pip install -r requirements.txt
 uvicorn app.main:app --port 8000
 ```
@@ -120,6 +145,7 @@ docker run -p 8000:8000 -v spectra-data:/app/data spectra
 ```bash
 python cli.py speech.mp4 -o report.json            # full analysis
 python cli.py speech.mp4 --mode fast               # screen first, faster
+python cli.py interview.mp4 --speakers 2           # known number of speakers
 python cli.py --text "Women shouldn't be allowed to vote."
 ```
 
@@ -143,6 +169,11 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 | `VSA_FRAMES_PER_SEGMENT` | `3` | frames sampled per segment for face analysis |
 | `VSA_MAX_UPLOAD_MB` | `500` | upload limit |
 | `VSA_DATA_DIR` | `./data` | uploads and saved reports |
+| `VSA_DIARIZATION` | `auto` | `embedding`, `pyannote` or `off` |
+| `VSA_NUM_SPEAKERS` | `0` | fixed speaker count (0 = detect) |
+| `VSA_MAX_SPEAKERS` | `8` | upper limit when detecting |
+| `VSA_DIARIZATION_THRESHOLD` | `0.65` | lower = splits voices more eagerly |
+| `VSA_HF_TOKEN` | — | enables pyannote |
 
 Every model name can be swapped too (`VSA_SENTIMENT_MODEL`, `VSA_EMOTION_MODEL`,
 `VSA_HATE_MODEL`, `VSA_IRONY_MODEL`, `VSA_SER_MODEL`, `VSA_FACE_MODEL`, `VSA_DETOXIFY`).
@@ -153,15 +184,16 @@ Interactive docs at `/docs`.
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/analyze` | multipart `file` (+ `mode`) → `{job_id}` |
+| `POST` | `/api/analyze` | multipart `file` (+ `mode`, `num_speakers`) → `{job_id}` |
 | `GET` | `/api/jobs/{id}` | status, progress, stage and the report when done |
 | `GET` | `/api/jobs/{id}/media` | the uploaded file |
 | `POST` | `/api/analyze-text` | `{"text": "..."}` → report (text models only) |
 | `GET` | `/api/categories` | the active taxonomy |
 
 The report contains `meta`, `overall` (risk score 0–100, summary, flags, every
-category with peak / mean / prevalence / evidence with timestamps, emotions,
-delivery, face) and `segments` (every score for every sentence).
+category with peak / mean / prevalence / evidence with timestamps and speaker,
+emotions, delivery, face, and `speakers` — one profile per speaker) and
+`segments` (every score for every sentence, with its speaker).
 
 ## Tests
 
@@ -171,7 +203,8 @@ pytest -q
 ```
 
 The tests replace the neural networks with deterministic fakes, so they run in
-seconds and check scoring, fusion, fast-mode screening, aggregation and the API.
+seconds and check scoring, fusion, fast-mode screening, aggregation, speaker splitting, clustering,
+per-speaker profiles and the API.
 
 ## Limitations & responsible use
 
@@ -181,6 +214,7 @@ seconds and check scoring, fusion, fast-mode screening, aggregation and the API.
   dialects, code-switching, satire and in-group reclaimed language reduce accuracy.
 * The models carry biases from their training data and can over- or under-flag
   some groups. Tune thresholds on your own labelled examples.
-* There is no speaker separation yet: with several speakers, all speech is
-  scored together. Speaker diarisation (e.g. `pyannote.audio`) is the natural next step.
+* Speaker separation can confuse similar voices or very short turns, and the
+  default backend gives overlapping speech to one speaker. Setting the speaker
+  count or using pyannote helps.
 * Facial expression ≠ felt emotion, and voice emotion uses only four classes.

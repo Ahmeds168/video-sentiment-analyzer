@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libglib2
 WORKDIR /app
 COPY requirements.txt .
 # CPU-only PyTorch keeps the image ~2 GB smaller. For a GPU image use an nvidia/cuda base instead.
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt
 
 COPY . .

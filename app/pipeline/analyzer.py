@@ -9,7 +9,8 @@ from typing import Callable
 
 from . import fusion
 from .media import SAMPLE_RATE, ensure_ffmpeg, extract_audio, load_wav, probe
-from .transcribe import Segment
+from .speakers import attribute_speakers
+from .transcribe import Segment, attach_original, merge_short
 
 Progress = Callable[[float, str], None]
 
@@ -30,11 +31,13 @@ def resolve_device(pref: str) -> str:
 
 
 class VideoAnalyzer:
-    def __init__(self, settings, taxonomy, text=None, audio=None, visual=None, transcriber=None):
+    def __init__(self, settings, taxonomy, text=None, audio=None, visual=None, transcriber=None,
+                 diarizer=None):
         self.s = settings
         self.tax = taxonomy
         self.device = resolve_device(settings.device)
         self._text, self._audio, self._visual, self._transcriber = text, audio, visual, transcriber
+        self._diarizer = diarizer
 
     # -------------------------------------------------------- lazy components
     @property
@@ -64,6 +67,34 @@ class VideoAnalyzer:
             from .transcribe import Transcriber
             self._transcriber = Transcriber(self.s.whisper_model, self.device)
         return self._transcriber
+
+    @property
+    def diarizer(self):
+        if self._diarizer is None:
+            from .diarize import Diarizer
+            self._diarizer = Diarizer(self.s, self.device)
+        return self._diarizer
+
+    # ------------------------------------------------------- speaker stage
+    def _speaker_stage(self, tr: dict, audio_np, sr: int, num_speakers: int | None,
+                       p: Progress) -> tuple[list[Segment], str | None]:
+        raw = tr["segments"]
+        backend = None
+        segments = merge_short(raw)
+        if self.s.diarization != "off" and audio_np is not None and raw:
+            p(0.24, "Separating speakers")
+            try:
+                turns = self.diarizer.diarize(audio_np, sr, raw, num_speakers=num_speakers)
+                if turns:
+                    segments = attribute_speakers(raw, turns)
+                    backend = self.s.diarization_backend_label()
+            except Exception as exc:  # speaker separation is optional - never fail the whole job
+                import traceback
+                traceback.print_exc()
+                backend = f"failed: {exc}"
+        if tr.get("original_segments"):
+            attach_original(segments, tr["original_segments"])
+        return segments, backend
 
     # ------------------------------------------------------------ text stage
     def _screened(self, seg: Segment, sig: dict, sent: dict) -> bool:
@@ -106,7 +137,7 @@ class VideoAnalyzer:
 
     # ------------------------------------------------------------ full video
     def analyze(self, path: str | Path, mode: str | None = None, filename: str | None = None,
-                progress: Progress | None = None) -> dict:
+                progress: Progress | None = None, num_speakers: int | None = None) -> dict:
         mode = mode if mode in ("fast", "thorough") else self.s.mode
         p = progress or (lambda *_: None)
         t0 = time.time()
@@ -120,8 +151,9 @@ class VideoAnalyzer:
             wav = extract_audio(path, Path(tmp) / "audio.wav")
             p(0.06, "Transcribing speech (Whisper)")
             tr = self.transcriber.transcribe(str(wav), translate=self.s.translate)
-            segments: list[Segment] = tr["segments"]
-            audio_np, sr = load_wav(wav) if (self.s.enable_audio and segments) else (None, SAMPLE_RATE)
+            need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
+            audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
+        segments, speaker_backend = self._speaker_stage(tr, audio_np, sr, num_speakers, p)
 
         meta = {
             "filename": filename or Path(path).name,
@@ -135,6 +167,7 @@ class VideoAnalyzer:
                            "voice": bool(self.s.enable_audio),
                            "face": bool(self.s.enable_visual and info["has_video"])},
             "models": self.s.model_names(),
+            "speaker_separation": speaker_backend or "off",
         }
         if not segments:
             meta["processing_seconds"] = round(time.time() - t0, 1)

@@ -20,6 +20,7 @@ def main() -> int:
     ap.add_argument("-o", "--output", help="write JSON report here (default: stdout)")
     ap.add_argument("--mode", choices=["thorough", "fast"], default=None)
     ap.add_argument("--text", help="analyse raw text instead of a video")
+    ap.add_argument("--speakers", type=int, default=0, help="number of speakers (default: detect automatically)")
     args = ap.parse_args()
     if not args.video and not args.text:
         ap.error("give a video file or --text")
@@ -33,7 +34,8 @@ def main() -> int:
     if args.text:
         report = analyzer.analyze_text(args.text, mode=args.mode or "thorough")
     else:
-        report = analyzer.analyze(args.video, mode=args.mode, progress=progress)
+        report = analyzer.analyze(args.video, mode=args.mode, progress=progress,
+                                  num_speakers=args.speakers or None)
 
     data = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:

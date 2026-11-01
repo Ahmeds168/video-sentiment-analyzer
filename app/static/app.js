@@ -5,6 +5,11 @@ const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60
 const pct = (x) => `${Math.round((x || 0) * 100)}%`;
 
 let file = null, report = null, mediaUrl = null, charts = [];
+let names = {}, spkFilter = null;
+const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
+const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
+const spkName = (id) => names[id] || id;
+const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span class="dot"></span>${esc(spkName(id))}</span>` : "";
 
 /* ------------------------------------------------------------ upload UI */
 const drop = $("#drop"), input = $("#file");
@@ -28,7 +33,7 @@ function fail(msg) { show("#error"); $("#error").innerHTML = `<strong>Analysis f
 $("#go").addEventListener("click", () => {
   if (!file) return;
   show("#progress"); setProgress(0, "Uploading…");
-  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode());
+  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/analyze");
   xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(0.05 * e.loaded / e.total, `Uploading… ${pct(e.loaded / e.total)}`);
@@ -83,7 +88,8 @@ function render(r) {
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
     m.language && `<span>Language: ${esc(m.language)}${m.translated ? " → English" : ""}</span>`,
-    `<span>Mode: ${esc(m.mode)}</span>`, m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
+    `<span>Mode: ${esc(m.mode)}</span>`,
+    (o.speakers || []).length && `<span>Speakers: ${o.speakers.length}</span>`, m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
     m.modalities && `<span>Modalities: ${Object.entries(m.modalities).filter(([, v]) => v).map(([k]) => k).join(", ")}</span>`];
   $("#meta").innerHTML = metaBits.filter(Boolean).join("");
 
@@ -93,6 +99,8 @@ function render(r) {
   $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
   $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
 
+  names = {}; spkFilter = null;
+  renderSpeakers(o.speakers || []);
   renderGroups(o.categories || []);
   charts.forEach((c) => c.destroy()); charts = [];
   if (window.Chart && r.segments.length) renderCharts(r);
@@ -126,7 +134,7 @@ function openEvidence(id) {
   const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
   $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
   const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span><div>${esc(e.text)}</div></div>`).join("")
+  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)}<div>${esc(e.text)}</div></div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
   $("#ev-body").innerHTML = stats + ev;
   $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
@@ -185,6 +193,7 @@ function renderDelivery(o) {
 }
 
 function renderTranscript(segs) {
+  const multi = (report.overall.speakers || []).length > 1;
   const th = { low: 0.35, medium: 0.55, high: 0.75 };
   const lvl = (v) => (v >= th.high ? "high" : v >= th.medium ? "medium" : "low");
   const labels = Object.fromEntries(report.overall.categories.filter((c) => c.group !== "prosocial").map((c) => [c.id, c.label]));
@@ -192,13 +201,48 @@ function renderTranscript(segs) {
     const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([k, v]) => `<span class="tag ${lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
     const cls = s.valence <= -0.4 ? "neg" : s.valence >= 0.4 ? "pos" : "";
-    return `<div class="seg ${cls}" data-t="${s.start}"><span class="t">${fmt(s.start)}</span><div>${esc(s.text)}
+    return `<div class="seg ${cls}" data-t="${s.start}" data-spk="${esc(s.speaker || "")}"><span class="t">${fmt(s.start)}</span><div>${multi ? who(s.speaker) : ""}<div>${esc(s.text)}</div>
       ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}</div></div>`;
   }).join("");
-  $("#transcript").querySelectorAll(".seg").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
+  $("#transcript").querySelectorAll(".seg").forEach((el) => {
+    el.addEventListener("click", () => seek(+el.dataset.t));
+    el.hidden = !!spkFilter && el.dataset.spk !== spkFilter;
+  });
   const player = $("#player");
   player.ontimeupdate = () => {
     const t = player.currentTime;
     $("#transcript").querySelectorAll(".seg").forEach((el, i) => el.classList.toggle("active", t >= segs[i].start && t < segs[i].end));
   };
+}
+
+/* ------------------------------------------------------------- speakers */
+function renderSpeakers(speakers) {
+  const multi = speakers.length > 1;
+  $("#speakers-wrap").hidden = !multi;
+  $("#spk-filter").innerHTML = multi ? [`<span class="chip ${spkFilter ? "" : "on"}" data-f="">All</span>`]
+    .concat(speakers.map((sp) => `<span class="chip ${spkFilter === sp.id ? "on" : ""}" data-f="${esc(sp.id)}" style="--spk:${spkColor(sp.id)}"><span class="dot"></span> ${esc(spkName(sp.id))}</span>`)).join("") : "";
+  $("#spk-filter").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
+    spkFilter = c.dataset.f || null; renderSpeakers(speakers); renderTranscript(report.segments);
+  }));
+  if (!multi) return;
+  $("#speakers").innerHTML = speakers.map((sp) => {
+    const sh = sp.sentiment?.time_share || {};
+    const cats = (sp.top_categories || []).filter((c) => c.peak >= 0.2).slice(0, 4);
+    const delivery = sp.delivery?.speech_rate_wpm ? ` · ${Math.round(sp.delivery.speech_rate_wpm)} wpm` : "";
+    return `<div class="card spk-card" style="--spk:${spkColor(sp.id)}">
+      <div class="spk-top">
+        <div><button class="spk-name" data-id="${esc(sp.id)}"><span class="dot"></span>${esc(spkName(sp.id))}</button>
+          <div class="muted small">${fmt(sp.speaking_time)} · ${pct(sp.share)} of speech · ${sp.segments} segments${delivery}</div></div>
+        <div class="spk-risk"><b>${sp.risk_score}</b><span class="pill ${sp.risk_level}">${sp.risk_level}</span></div>
+      </div>
+      <div class="share"><span style="width:${pct(sp.share)}"></span></div>
+      <p class="small">Mostly <b>${esc(sp.sentiment?.dominant || "neutral")}</b> · ${pct(sh.negative)} negative / ${pct(sh.positive)} positive${sp.top_emotion ? ` · strongest emotion <b>${esc(sp.top_emotion.label)}</b>` : ""}</p>
+      ${cats.length ? `<div class="mini">${cats.map((c) => `<span>${esc(c.label)}</span><span class="v">${c.peak.toFixed(2)}</span><span class="track" style="grid-column:1/-1;height:5px;background:var(--surface-2);border-radius:99px;overflow:hidden"><span class="fill ${c.severity}" style="display:block;height:100%;width:${Math.max(2, c.peak * 100)}%"></span></span>`).join("")}</div>` : `<p class="muted small">No concerning categories.</p>`}
+      ${(sp.prosocial || []).length ? `<p class="small muted">Positive: ${sp.prosocial.map((c) => esc(c.label.toLowerCase())).join(", ")}</p>` : ""}
+    </div>`;
+  }).join("");
+  $("#speakers").querySelectorAll(".spk-name").forEach((b) => b.addEventListener("click", () => {
+    const v = prompt("Name this speaker", spkName(b.dataset.id));
+    if (v && v.trim()) { names[b.dataset.id] = v.trim().slice(0, 40); renderSpeakers(speakers); renderTranscript(report.segments); }
+  }));
 }

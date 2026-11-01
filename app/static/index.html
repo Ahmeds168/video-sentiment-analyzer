@@ -35,9 +35,16 @@
         <label><input type="radio" name="mode" value="thorough" checked><span>Thorough</span></label>
         <label><input type="radio" name="mode" value="fast"><span>Fast</span></label>
       </div>
+      <label class="spk-pick">Speakers
+        <select id="spk">
+          <option value="0">Detect automatically</option>
+          <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+          <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+        </select>
+      </label>
       <button id="go" class="btn primary" disabled>Analyze</button>
     </div>
-    <p class="muted small">Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
+    <p class="muted small">Speakers are separated automatically; pick a number if you know it for better accuracy. Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
 
     <details class="text-test">
       <summary>Test with text instead</summary>
@@ -74,6 +81,12 @@
       </div>
     </div>
 
+    <div id="speakers-wrap" hidden>
+      <h2>Speakers</h2>
+      <p class="muted small">Each voice is analysed separately. Tap a name to rename it.</p>
+      <div id="speakers" class="grid speakers"></div>
+    </div>
+
     <h2>Categories</h2>
     <p class="muted small">Bar length is the peak score in any segment. Tap a category to see the exact moments that triggered it.</p>
     <div id="groups" class="grid groups"></div>
@@ -86,7 +99,7 @@
       <div class="card"><h3>Delivery</h3><div id="delivery" class="stats"></div></div>
     </div>
 
-    <h2>Transcript</h2>
+    <div class="tr-head"><h2>Transcript</h2><div id="spk-filter" class="chips"></div></div>
     <div id="transcript" class="card transcript"></div>
   </section>
 </main>

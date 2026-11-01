@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings, load_taxonomy
 from app.main import create_app
 from app.pipeline.analyzer import VideoAnalyzer
-from tests.fakes import FakeAudio, FakeText, FakeTranscriber, FakeVisual
+from tests.fakes import FakeAudio, FakeText, FakeDiarizer, FakeTranscriber, FakeVisual
 from tests.test_pipeline import media  # noqa: F401  (fixture)
 
 
@@ -16,7 +16,7 @@ def client(tmp_path, monkeypatch):
     from app import config
     config.get_settings.cache_clear()
     factory = lambda: VideoAnalyzer(Settings(device="cpu"), load_taxonomy(), text=FakeText(), audio=FakeAudio(),
-                                    visual=FakeVisual(), transcriber=FakeTranscriber())
+                                    visual=FakeVisual(), transcriber=FakeTranscriber(), diarizer=FakeDiarizer())
     return TestClient(create_app(factory))
 
 
