@@ -53,6 +53,9 @@ class ScoringSettings:
     target_absent_penalty: float = 0.3
     counter_speech_dampening: float = 0.8
     reported_speech_dampening: float = 0.5
+    # A sentence with no quoting words ("they say", "according to", "kehte hain"...) is rarely a
+    # quote: the quoting score is multiplied by this when none are found.
+    reported_speech_no_cue: float = 0.6
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult", "abuse_native")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
@@ -288,6 +291,31 @@ def _zs_cat(cat_id: str, zs: dict[str, float], categories: list[Category], s: Sc
     return s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.hypotheses), default=0.0), cat.group)
 
 
+def _zs_opposite(cat_id: str, zs: dict[str, float], categories: list[Category], s: ScoringSettings) -> float:
+    cat = next((c for c in categories if c.id == cat_id), None)
+    if cat is None or not cat.opposite:
+        return 0.0
+    return s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.opposite), default=0.0), cat.group)
+
+
+# Words people use when they report someone else's view (English, Roman Urdu, Urdu, Hindi).
+_SUBJ = r"(?:they|he|she|people|some(?: people)?|many(?: people)?|others|critics|everyone|everybody|the (?:government|media|opposition|minister|leader)s?|you)"
+_VERB = r"(?:teach|teaches|taught|preach|preaches|preached|say|says|said|saying|claim|claims|claimed|claiming|think|thinks|thought|believe|believes|believed|argue|argues|argued|tell|tells|told|call|calls|called|allege|alleges|alleged|accuse|accuses|accused|wrote|write|writes|tweeted|posted|asked|suggest|suggests|suggested)"
+QUOTE_CUES = re.compile(
+    rf"\b{_SUBJ}(?:'re| are| were| have| has| had| will| would| keep| kept)?\s+{_VERB}\b"
+    r"|\baccording to\b|\bso[- ]called\b|\bin (?:his|her|their) (?:own )?words\b|\bquote\b|\bunquote\b"
+    r"|\bit is (?:said|claimed|believed)\b|\bthey'?re saying\b|\bi (?:heard|read)\b|\bthe claim (?:is|that)\b"
+    r"|[\"“”«»]"
+    r"|\b(?:kehte|kehta|kehti|kaha|kahaa|kahte|kahta|kahti)\b|\bke mutabiq\b|\bka kehna\b|\bki raye\b"
+    r"|کہتے|کہتا|کہتی|کہا|کے مطابق|کا کہنا|کی رائے"
+    r"|कहते|कहता|कहती|कहा|के मुताबिक|के अनुसार|का कहना",
+    re.IGNORECASE)
+
+
+def has_quote_cue(*texts: str | None) -> bool:
+    return any(t and QUOTE_CUES.search(t) for t in texts)
+
+
 ATTRIBUTIONS = ("own", "possibly_quoted", "quoted")
 
 
@@ -301,18 +329,27 @@ def attribution_of(reported: float, s: ScoringSettings) -> str:
 
 def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
                      categories: list[Category], s: ScoringSettings,
-                     reported_override: float | None = None) -> dict[str, float]:
-    """reported_override: 1.0 / 0.0 when a reviewer has marked the sentence as a quote / own view."""
+                     reported_override: float | None = None, quote_cue: bool | None = None) -> dict[str, float]:
+    """reported_override: 1.0 / 0.0 when a reviewer has marked the sentence as a quote / own view.
+    quote_cue: whether quoting words were found (None = look in `text`)."""
     corroboration = corroboration_of(signals, s)
     # Resolve "hateful AND condemning hate" contradictions with the dedicated hate/toxicity
     # models: strong hate signals cancel the counter-speech reading, and vice versa below.
     counter = _zs_cat("counter_speech", zs, categories, s) * (1.0 - 0.8 * corroboration)
-    reported = _zs_cat("reported_speech", zs, categories, s) if reported_override is None else reported_override
+    if reported_override is None:
+        reported = _zs_cat("reported_speech", zs, categories, s)
+        if not (has_quote_cue(text) if quote_cue is None else quote_cue):
+            # No quoting words: short claims and predictions often read as "not my opinion" to the
+            # model. Weigh it against the own-view reading and discount it.
+            own = _zs_opposite("reported_speech", zs, categories, s)
+            reported *= (1.0 - 0.85 * own) * s.reported_speech_no_cue
+    else:
+        reported = reported_override
     out = {c.id: _r(score_category(c, text, signals, zs, s, counter, reported)) for c in categories}
     if "counter_speech" in out:
         out["counter_speech"] = _r(counter)
-    if reported_override is not None and "reported_speech" in out:
-        out["reported_speech"] = _r(reported_override)
+    if "reported_speech" in out:
+        out["reported_speech"] = _r(reported)
     return out
 
 
@@ -380,7 +417,8 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
     override = text_out.get("attribution_override")       # "quoted" / "own" set by a reviewer
     forced = {"quoted": 1.0, "own": 0.0}.get(override) if override else None
     cats = score_categories(context, text_out.get("signals", {}),
-                            text_out.get("zero_shot", {}), categories, s, reported_override=forced)
+                            text_out.get("zero_shot", {}), categories, s, reported_override=forced,
+                            quote_cue=has_quote_cue(context, seg.get("original_text")))
     if forced is None:
         attribution, source = attribution_of(cats.get("reported_speech", 0.0), s), "auto"
     else:

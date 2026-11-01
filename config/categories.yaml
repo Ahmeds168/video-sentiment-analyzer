@@ -29,6 +29,7 @@ settings:
   target_absent_penalty: 0.3     # group never named in the context -> score x 0.3
   counter_speech_dampening: 0.8   # condemning hate is not hate (unless the language itself is hateful)
   reported_speech_dampening: 0.5  # quoting/describing a view is not holding it
+  reported_speech_no_cue: 0.6     # no quoting words ("they say", "according to", "kehte hain") -> quote score x 0.6
   corroborate_keys: [identity_attack, hate, toxicity, insult, abuse_native]
   modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
   risk_groups: [hate, harm]
@@ -438,3 +439,7 @@ categories:
     group: context
     hypotheses:
       - "The speaker is quoting or describing what other people believe or say, rather than stating their own opinion."
+    # Short claims and predictions ("money won't matter in 2030") read as "not my opinion" to the
+    # model; a clear own-view reading cancels most of the quoting score.
+    opposite:
+      - "The speaker is stating their own opinion, belief or prediction."

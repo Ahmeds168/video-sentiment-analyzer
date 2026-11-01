@@ -38,7 +38,8 @@ def test_attribution_is_recorded_on_segments_and_evidence():
     r = make_report(quote_score=0.95)
     assert r["segments"][0]["attribution"] == "quoted" and r["segments"][0]["attribution_source"] == "auto"
     assert r["segments"][1]["attribution"] == "own"
-    assert make_report(0.62)["segments"][0]["attribution"] == "possibly_quoted"
+    # a borderline quote reading with no quoting words is treated as the speaker's own view
+    assert make_report(0.62)["segments"][0]["attribution"] == "own"
     ev = cat(r, "misogyny")["evidence"][0]
     assert ev["attribution"] == "quoted" and ev["speaker"] == "Speaker 1"
 
@@ -122,3 +123,40 @@ def test_quotes_count_less_in_risk_score_but_stay_visible():
     own, quoted = make_report(0.0), make_report(0.95)
     assert quoted["overall"]["risk_score"] < own["overall"]["risk_score"]
     assert cat(quoted, "identity_attack")["peak"] == cat(own, "identity_attack")["peak"]   # words still shown
+
+
+def _att(text, zs, original=None):
+    to = {"sentiment": {"neutral": 1.0}, "emotions": {"neutral": 1.0}, "signals": {}, "zero_shot": zs}
+    seg = {"id": 0, "start": 0, "end": 3, "text": text, **({"original_text": original} if original else {})}
+    return fusion.build_segment(seg, to, None, None, TAX.categories, S)
+
+
+OWN = next(c for c in TAX.categories if c.id == "reported_speech").opposite[0]
+
+
+def test_prediction_is_not_a_quote():
+    # the real case: the quote model said 0.79 for a plain prediction
+    seg = _att("money wont matter in 2030", {H["reported_speech"]: 0.79, OWN: 0.9})
+    assert seg["attribution"] == "own" and seg["categories"]["reported_speech"] < S.low
+    # even with the own-view reading missing (older reports), it is no more than "possibly"
+    old = _att("money wont matter in 2030", {H["reported_speech"]: 0.79})
+    assert old["attribution"] in ("own", "possibly_quoted")
+
+
+@pytest.mark.parametrize("text,original", [
+    ("They say money won't matter in 2030.", None),
+    ("According to him, money won't matter in 2030.", None),
+    ("Some people think money won't matter in 2030.", None),
+    ('He said "money won\'t matter in 2030".', None),
+    ("Money won't matter in 2030.", "log kehte hain 2030 mein paisa koi maine nahi rakhega"),
+    ("Money won't matter in 2030.", "لوگ کہتے ہیں کہ 2030 میں پیسہ اہم نہیں ہوگا"),
+])
+def test_quoting_words_keep_the_quote_reading(text, original):
+    seg = _att(text, {H["reported_speech"]: 0.95, OWN: 0.9}, original)
+    assert seg["attribution"] == "quoted"
+
+
+def test_quote_cue_words():
+    assert fusion.has_quote_cue("they teach that a woman is a sex doll")
+    assert not fusion.has_quote_cue("money wont matter in 2030")
+    assert not fusion.has_quote_cue("I think money won't matter")         # own opinion, not a quote
