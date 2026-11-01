@@ -104,6 +104,7 @@ class Category:
     signal_weight: float = 0.5
     corroborate: bool = False
     dampen: bool = False
+    opposite: list[str] = field(default_factory=list)   # e.g. "defends X" for "criticises X"
     pattern: re.Pattern | None = None
 
     @classmethod
@@ -133,6 +134,7 @@ class Category:
             signal_weight=float(merged.get("signal_weight", 0.5)),
             corroborate=bool(merged.get("corroborate", False)),
             dampen=bool(merged.get("dampen", False)),
+            opposite=list(merged.get("opposite", []) or []),
             pattern=pattern,
         )
 
@@ -148,7 +150,7 @@ def all_hypotheses(categories: Iterable[Category], groups: Iterable[str] | None 
     for c in categories:
         if wanted is not None and c.group not in wanted:
             continue
-        for h in c.hypotheses:
+        for h in [*c.hypotheses, *c.opposite]:
             seen.setdefault(h, None)
     return list(seen)
 
@@ -257,6 +259,11 @@ def score_category(cat: Category, text: str, signals: dict[str, float],
         if cat.dampen and counter > 0:
             # Strong counter-speech with weak hate signals -> big reduction.
             zs_val *= 1.0 - s.counter_speech_dampening * counter * (1.0 - corroboration)
+        if cat.opposite:
+            # "criticises X" vs "defends X": the model links a name + angry tone to criticism,
+            # even when the speaker is defending X. A strong defence reading cancels it.
+            opp = s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.opposite), default=0.0), cat.group)
+            zs_val *= 1.0 - 0.85 * opp
         if reported > 0 and cat.group not in s.non_flag_groups:
             # Describing or quoting a view is not holding it. Quotes of hateful views naturally use
             # hateful words, so toxic language only partly weakens this discount.

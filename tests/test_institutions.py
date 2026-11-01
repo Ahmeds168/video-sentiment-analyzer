@@ -55,3 +55,14 @@ def test_criticism_without_institution_words_is_reduced():
     plain = report_for([("They have ruined everything for ordinary people.", {H["criticism_military"]: 0.9}, {})])
     named = report_for([("The army has ruined everything for ordinary people.", {H["criticism_military"]: 0.9}, {})])
     assert cat(plain, "criticism_military")["peak"] < cat(named, "criticism_military")["peak"]
+
+
+def test_defending_is_not_criticising():
+    rel = next(c for c in TAX.categories if c.id == "criticism_religious_authorities")
+    assert rel.opposite and rel.opposite[0] in fusion.all_hypotheses(TAX.categories)
+    ctx = "It's a lie. Shahzad is saying that Mufti Tariq Masood is operating from a taxi. He is lying."
+    attack = fusion.score_categories(ctx, {}, {rel.hypotheses[0]: 0.99, rel.opposite[0]: 0.02}, TAX.categories, S)
+    defend = fusion.score_categories(ctx, {}, {rel.hypotheses[0]: 0.99, rel.opposite[0]: 0.97}, TAX.categories, S)
+    assert attack["criticism_religious_authorities"] > S.high
+    assert defend["criticism_religious_authorities"] < S.low
+    assert all(c.opposite for c in TAX.categories if c.group == "institutions")

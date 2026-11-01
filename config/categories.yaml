@@ -391,6 +391,8 @@ categories:
     group: institutions
     hypotheses:
       - "The speaker criticizes the government, ministers or politicians."
+    opposite:
+      - "The speaker defends or praises the government, ministers or politicians."
     targets: [government, governments, minister, ministers, prime minister, president, parliament, assembly, cabinet, politician, politicians, ruling party, rulers, regime, opposition, election, elections]
 
   - id: criticism_military
@@ -398,6 +400,8 @@ categories:
     group: institutions
     hypotheses:
       - "The speaker criticizes the army, military, intelligence agencies or security forces."
+    opposite:
+      - "The speaker defends or praises the army, military, intelligence agencies or security forces."
     targets: [army, military, generals, general, establishment, agencies, agency, intelligence, soldiers, security forces, armed forces, rangers, police, isi, fauj]
 
   - id: criticism_judiciary
@@ -405,6 +409,8 @@ categories:
     group: institutions
     hypotheses:
       - "The speaker criticizes the courts, judges or the judiciary."
+    opposite:
+      - "The speaker defends or praises the courts, judges or the judiciary."
     targets: [court, courts, judge, judges, judiciary, justice, chief justice, supreme court, high court, verdict, verdicts, bench]
 
   - id: criticism_state
@@ -412,6 +418,8 @@ categories:
     group: institutions
     hypotheses:
       - "The speaker criticizes the state or the country's system as a whole."
+    opposite:
+      - "The speaker defends or praises the state or the country."
     targets: [state, country, nation, system, republic, constitution, pakistan, india, homeland, mulk, riyasat]
 
   - id: criticism_religious_authorities
@@ -419,6 +427,8 @@ categories:
     group: institutions
     hypotheses:
       - "The speaker criticizes religious scholars, clerics or religious authorities."
+    opposite:
+      - "The speaker defends a religious scholar or cleric against accusations, or praises them."
     targets: [cleric, clerics, mullah, mullahs, mufti, muftis, maulana, maulvi, ulema, ulama, scholar, scholars, imam, imams, clergy, religious leaders, madrasa, madrassa, pir, pirs]
 
   # --------------------------------------------------------------- CONTEXT
