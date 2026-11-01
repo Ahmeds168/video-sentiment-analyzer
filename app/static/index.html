@@ -59,6 +59,13 @@
       <textarea id="text-in" rows="4" placeholder="Paste a few sentences to see how they are scored…"></textarea>
       <button id="go-text" class="btn">Analyze text</button>
     </details>
+
+    <div class="open-report">
+      <label class="btn ghost" tabindex="0">Open a saved report
+        <input id="report-file" type="file" accept=".json,application/json" hidden>
+      </label>
+      <span class="muted small">Load a JSON report you downloaded earlier. It opens in the same view without running the analysis again.</span>
+    </div>
   </section>
 
   <section id="history" class="card" hidden>
@@ -79,6 +86,12 @@
     <div class="grid top-grid">
       <div class="card media-card">
         <video id="player" controls playsinline></video>
+        <label id="attach" class="attach" hidden>
+          <span class="muted small">No video loaded with this report.</span>
+          <span class="btn ghost small-btn">Attach the original video</span>
+          <span class="muted small">so the timestamps play.</span>
+          <input id="attach-file" type="file" accept="video/*,audio/*" hidden>
+        </label>
         <div id="meta" class="meta muted small"></div>
       </div>
       <div class="card risk-card">

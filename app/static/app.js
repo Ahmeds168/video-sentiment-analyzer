@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60), s = t % 60; return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; };
 const pct = (x) => `${Math.round((x || 0) * 100)}%`;
 
-let file = null, report = null, mediaUrl = null, charts = [], currentJob = null;
+let file = null, report = null, mediaUrl = null, charts = [], currentJob = null, fromFile = false;
 let names = {}, spkFilter = null;
 const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
 const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
@@ -34,9 +34,9 @@ function show(id) {
   $("#history").hidden = id !== "#upload" || !$("#history-list").children.length;
 }
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
-function fail(msg) {
+function fail(msg, title = "Analysis failed.") {
   show("#error");
-  $("#error").innerHTML = `<strong>Analysis failed.</strong> ${esc(msg)} <p><button class="btn" id="err-back">Back</button></p>`;
+  $("#error").innerHTML = `<strong>${esc(title)}</strong> ${esc(msg)} <p><button class="btn" id="err-back">Back</button></p>`;
   $("#err-back").addEventListener("click", goHome);
 }
 
@@ -59,7 +59,7 @@ $("#go").addEventListener("click", () => {
 
 async function poll(id) {
   try {
-    currentJob = id;
+    currentJob = id; fromFile = false;
     if (location.hash !== `#job=${id}`) history.replaceState(null, "", `#job=${id}`);
     const r = await fetch(`/api/jobs/${id}`); const j = await r.json();
     if (!r.ok) return fail(j.detail || "Job not found");
@@ -79,11 +79,38 @@ $("#go-text").addEventListener("click", async () => {
   try {
     const r = await fetch("/api/analyze-text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode: mode() }) });
     const j = await r.json(); if (!r.ok) return fail(j.detail || r.statusText);
-    mediaUrl = null; render(j);
+    mediaUrl = null; fromFile = false; render(j);
   } catch (e) { fail(e.message); }
 });
 
 $("#again").addEventListener("click", goHome);
+
+/* --------------------------------------------------------- saved reports */
+function looksLikeReport(r) {
+  return r && typeof r === "object" && r.meta && typeof r.meta === "object" && r.overall && typeof r.overall === "object"
+    && Array.isArray(r.segments) && "risk_score" in r.overall;
+}
+
+$("#report-file").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 50 * 1024 * 1024) return fail("That file is too large to be a Spectra report.", "Couldn’t open that report.");
+  let r;
+  try { r = JSON.parse(await f.text()); } catch { return fail("That file isn't valid JSON. Choose a report downloaded with “Download JSON report”.", "Couldn’t open that report."); }
+  if (!looksLikeReport(r)) return fail("That JSON file isn't a Spectra report. Choose a file downloaded with “Download JSON report”.", "Couldn’t open that report.");
+  currentJob = null; history.replaceState(null, "", location.pathname);
+  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = null; names = {}; spkFilter = null;
+  fromFile = true;
+  try { render(r); } catch (err) { console.error(err); fail("This report couldn't be displayed. It may be from an older version of Spectra.", "Couldn’t open that report."); }
+});
+
+$("#attach-file").addEventListener("change", (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f || !report) return;
+  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = URL.createObjectURL(f);
+  const p = $("#player"); p.src = mediaUrl; p.hidden = false; $("#attach").hidden = true;
+  p.classList.toggle("audio-only", !report.meta.modalities?.face);
+});
 
 /* --------------------------------------------------------------- history */
 function goHome() {
@@ -142,6 +169,11 @@ function render(r, keep = false) {
   if (mediaUrl) {
     if (!keep) { player.src = mediaUrl; player.hidden = false; }
     player.classList.toggle("audio-only", !m.modalities?.face);
+    $("#attach").hidden = true;
+  } else if (fromFile && r.segments?.length) {
+    // report opened from a JSON file: keep the card so the original video can be attached
+    player.hidden = true; player.removeAttribute("src"); $("#attach").hidden = false;
+    player.closest(".media-card").hidden = false;
   } else player.closest(".media-card").hidden = true;
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
