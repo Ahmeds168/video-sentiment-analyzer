@@ -1,13 +1,12 @@
-# Deploys this repo to a Hugging Face Space (Docker SDK) on every push to main.
+# Deploys this repo to a Hugging Face Space (Docker SDK, paid plan) when run from the Actions tab.
 #
 # One-time setup in GitHub -> Settings -> Secrets and variables -> Actions:
 #   Secret   HF_TOKEN  = a Hugging Face access token with "Write" permission
 #   Variable HF_SPACE  = <your-hf-username>/<space-name>, e.g. ahmed/spectra
 name: Deploy to Hugging Face Space
 
+# Manual only: since July 2026 Docker Spaces need a paid Hugging Face plan.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

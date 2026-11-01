@@ -119,24 +119,24 @@ keep scores honest for the hate categories:
 
 All weights and thresholds live at the top of `categories.yaml`.
 
-## Use it online (no local setup)
+## Use it online for free (Google Colab)
 
-The repo deploys itself to a free **Hugging Face Space** (2 vCPU, 16 GB RAM) on
-every push to `main`:
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ahmeds168/video-sentiment-analyzer/blob/main/spectra_colab.ipynb)
 
-1. On huggingface.co: **New Space** → SDK **Docker** → template **Blank** →
-   hardware **CPU basic (free)**. Make it **Private** if only you should use it.
-2. **Settings → Access Tokens** → create a token with **Write** permission.
-3. In this GitHub repo: **Settings → Secrets and variables → Actions** →
-   add secret `HF_TOKEN` (the token) and, on the **Variables** tab, variable
-   `HF_SPACE` = `your-hf-username/your-space-name`.
-4. **Actions → Deploy to Hugging Face Space → Run workflow**.
+1. Click the badge and sign in with a Google account.
+2. **Runtime → Change runtime type → T4 GPU** (free).
+3. **Runtime → Run all**. After ~4 minutes the last cell prints a link to the app
+   — it also opens on your phone.
 
-The Space builds in about 10 minutes, then the app opens at
-`https://huggingface.co/spaces/<user>/<space>`. The first analysis downloads the
-models; free Spaces sleep after 48 hours without visits and lose uploaded files
-when they restart. For pyannote speaker separation, add `VSA_HF_TOKEN` as a
-secret in the Space settings.
+The free GPU makes analysis several times faster than a CPU server. Colab
+sessions end after ~90 minutes idle or ~12 hours, so run it when you need it and
+download the JSON reports you want to keep.
+
+**Permanent hosting:** the app needs ~6 GB of RAM, more than free web hosts
+give. Options are a paid Hugging Face Space (run *Actions → Deploy to Hugging
+Face Space* after adding the `HF_TOKEN` secret and `HF_SPACE` variable), an
+Oracle Cloud *Always Free* ARM VM (24 GB RAM, run the Dockerfile), or any VPS
+with Docker.
 
 ## Run it locally
 

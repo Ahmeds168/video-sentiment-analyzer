@@ -98,11 +98,24 @@ class Transcriber:
         return self._model
 
     def _run(self, wav_path: str, task: str, language: str | None = None):
+        try:
+            return self._run_once(wav_path, task, language)
+        except (RuntimeError, OSError) as exc:
+            # faster-whisper's GPU build needs matching cuDNN/cuBLAS libraries; on hosts
+            # where they don't match (common on Colab), fall back to CPU instead of failing.
+            msg = str(exc).lower()
+            if self.device != "cuda" or not any(k in msg for k in ("cudnn", "cublas", "cuda", "libcu")):
+                raise
+            print(f"Whisper GPU failed ({exc}); retrying on CPU")
+            self.device, self._model = "cpu", None
+            return self._run_once(wav_path, task, language)
+
+    def _run_once(self, wav_path: str, task: str, language: str | None = None):
         segments, info = self.model.transcribe(
             wav_path, task=task, language=language, beam_size=self.beam_size,
             vad_filter=True, condition_on_previous_text=False, word_timestamps=True)
         segs = []
-        for s in segments:
+        for s in segments:   # the generator does the actual decoding
             words = [Word(float(w.start), float(w.end), w.word) for w in (s.words or [])]
             segs.append(Segment(len(segs), float(s.start), float(s.end), s.text.strip(), words=words))
         return [s for s in segs if s.text], info
