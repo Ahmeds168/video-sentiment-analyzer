@@ -1,0 +1,64 @@
+# Deploys this repo to a Hugging Face Space (Docker SDK) on every push to main.
+#
+# One-time setup in GitHub -> Settings -> Secrets and variables -> Actions:
+#   Secret   HF_TOKEN  = a Hugging Face access token with "Write" permission
+#   Variable HF_SPACE  = <your-hf-username>/<space-name>, e.g. ahmed/spectra
+name: Deploy to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: hf-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check configuration
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then
+            echo "::error::Add the HF_TOKEN secret and the HF_SPACE variable (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Add Space metadata to README
+        run: |
+          {
+            echo '---'
+            echo 'title: Spectra'
+            echo 'emoji: 🎙️'
+            echo 'colorFrom: indigo'
+            echo 'colorTo: red'
+            echo 'sdk: docker'
+            echo 'app_port: 8000'
+            echo 'pinned: false'
+            echo 'short_description: Detailed sentiment & hate-speech analysis for video'
+            echo '---'
+            echo
+            cat README.md
+          } > README.space.md
+          mv README.space.md README.md
+
+      - name: Push to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          rm -rf .git
+          git init -q -b main
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA::7} from GitHub"
+          HF_USER="${HF_SPACE%%/*}"
+          git push --force "https://${HF_USER}:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
+          echo "Deployed to https://huggingface.co/spaces/${HF_SPACE}"

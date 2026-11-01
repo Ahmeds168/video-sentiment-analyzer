@@ -119,7 +119,26 @@ keep scores honest for the hate categories:
 
 All weights and thresholds live at the top of `categories.yaml`.
 
-## Run it
+## Use it online (no local setup)
+
+The repo deploys itself to a free **Hugging Face Space** (2 vCPU, 16 GB RAM) on
+every push to `main`:
+
+1. On huggingface.co: **New Space** → SDK **Docker** → template **Blank** →
+   hardware **CPU basic (free)**. Make it **Private** if only you should use it.
+2. **Settings → Access Tokens** → create a token with **Write** permission.
+3. In this GitHub repo: **Settings → Secrets and variables → Actions** →
+   add secret `HF_TOKEN` (the token) and, on the **Variables** tab, variable
+   `HF_SPACE` = `your-hf-username/your-space-name`.
+4. **Actions → Deploy to Hugging Face Space → Run workflow**.
+
+The Space builds in about 10 minutes, then the app opens at
+`https://huggingface.co/spaces/<user>/<space>`. The first analysis downloads the
+models; free Spaces sleep after 48 hours without visits and lose uploaded files
+when they restart. For pyannote speaker separation, add `VSA_HF_TOKEN` as a
+secret in the Space settings.
+
+## Run it locally
 
 Requires Python 3.10+ and [FFmpeg](https://ffmpeg.org/download.html) on PATH.
 
