@@ -2,7 +2,7 @@
 
 Upload a video of someone speaking. Spectra transcribes the speech, then reads
 **the words, the voice and the face** with ten machine-learning models,
-**separates the speakers**, and scores **52 categories** for every sentence — from misogyny, antisemitism and
+**separates the speakers**, and scores **53 speech categories and 8 visual ones** for every sentence — from misogyny, antisemitism and
 Islamophobia to sarcasm, propaganda, threats and empathy — plus 28 emotions,
 vocal delivery and facial expression. Every flag links to the exact moment in
 the video that triggered it.
@@ -44,6 +44,30 @@ video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript
 | Face | OpenCV Haar cascade + `trpakov/vit-face-expression` | 7 facial expressions |
 | Speakers | `speechbrain/spkrec-ecapa-voxceleb` + agglomerative clustering (or `pyannote/speaker-diarization-3.1`) | who spoke when |
 
+## Visually disturbing content
+
+Every 2 seconds a frame is checked by CLIP (`openai/clip-vit-base-patch32`, MIT)
+against descriptions of **violence/fighting, blood/gore, weapons, dead bodies,
+nudity/sexual imagery, self-harm imagery, explosions/destruction and
+accidents**, plus neutral scenes (people talking, studios, streets, kitchen
+knives, red paint…) that soak up probability so ordinary frames stay low.
+Flagged moments become time ranges you can jump to, appear in a **Visual
+content** section, count in the risk score, and show only **heavily blurred
+thumbnails** — clear frames are never stored in the report. Silent videos with
+no audio track are checked visually too. Prompts, thresholds and the sampling
+rate live in `config/visual_content.yaml`; very long videos are sampled less
+often (at most 900 frames).
+
+## Abuse in Urdu, Roman Urdu, Punjabi and Hindi
+
+Whisper's English translation often softens or drops gaalis, so an editable
+word list (`config/abuse_lexicon.yaml`, ~60 patterns in Roman Urdu, Urdu script
+and Devanagari) is matched on the **original-language transcript**. It handles
+spelling variants, Urdu letter forms and diacritics, avoids look-alike
+innocent words (*gandi*, *gashti party*, *bawa*, *dil*…), keeps ambiguous words
+such as *kutta* below the flag threshold, and **masks** terms in reports
+(`h****i`). It feeds the *Abusive language (Urdu / Punjabi / Hindi)* category.
+
 ## Speaker separation
 
 Every sentence is attributed to a speaker, and segments are split at the exact
@@ -69,7 +93,7 @@ by speaker.
 language *and* translated to English by Whisper. The English-trained
 classifiers analyse the translation; the dashboard shows both.
 
-## The 52 categories
+## The categories
 
 * **Hate & identity bias (18):** misogyny, misandry, antisemitism, Islamophobia,
   anti-Christian, anti-Hindu, sectarianism, other religious hatred, racism,
@@ -249,6 +273,8 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 | `VSA_HF_TOKEN` | — | enables pyannote |
 | `VSA_PASSWORD` | — | password-protect the whole app (HTTP Basic auth) |
 | `VSA_LICENSE_PROFILE` | `research` | `commercial` = only commercially licensed models |
+| `VSA_ENABLE_VISUAL_CONTENT` | `1` | frame check for disturbing imagery |
+| `VSA_ENABLE_NATIVE_ABUSE` | `1` | Urdu/Punjabi/Hindi abuse word list |
 
 Every model name can be swapped too (`VSA_SENTIMENT_MODEL`, `VSA_EMOTION_MODEL`,
 `VSA_HATE_MODEL`, `VSA_IRONY_MODEL`, `VSA_SER_MODEL`, `VSA_FACE_MODEL`, `VSA_DETOXIFY`).

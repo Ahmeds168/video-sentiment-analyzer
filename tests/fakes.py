@@ -89,3 +89,30 @@ class FakeAudio:
 class FakeVisual:
     def analyze(self, path, segments):
         return [{"expressions": {"angry": 0.6, "neutral": 0.4}, "face_ratio": 1.0} for _ in segments]
+
+
+class FakeVisualContent:
+    """Frames every 2 s; `hot` maps category id -> list of (start, end) seconds where it scores high."""
+    def __init__(self, settings=None, device=None, config=None, hot=None, score=0.95):
+        self.cfg = config or {}
+        self.hot = hot or {}
+        self.score = score
+        self.calls = 0
+
+    def analyze(self, video_path, duration, low, progress=None):
+        self.calls += 1
+        ids = [c["id"] for c in self.cfg.get("categories", [])] or list(self.hot)
+        frames, thumbs = [], {}
+        t = 1.0
+        while t < duration:
+            scores = {cid: 0.02 for cid in ids}
+            for cid, spans in self.hot.items():
+                if any(a <= t <= b for a, b in spans):
+                    scores[cid] = self.score
+            frames.append({"t": t, "scores": scores})
+            if max(scores.values()) >= low:
+                thumbs[str(t)] = "data:image/jpeg;base64,AAAA"
+            t += 2.0
+        if progress:
+            progress(1.0)
+        return {"interval": 2.0, "model": "fake-clip", "frames": frames, "thumbs": thumbs}

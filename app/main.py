@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import get_settings, load_taxonomy
+from .config import get_settings, load_taxonomy, load_visual_config
 from .jobs import JobManager
 
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
@@ -33,6 +33,7 @@ class RescoreIn(BaseModel):
 def create_app(analyzer_factory=None) -> FastAPI:
     settings = get_settings()
     taxonomy = load_taxonomy(settings.categories_path)
+    visual_cfg = load_visual_config(settings.visual_content_path) if settings.enable_visual_content else None
 
     if analyzer_factory is None:
         def analyzer_factory():
@@ -81,7 +82,11 @@ def create_app(analyzer_factory=None) -> FastAPI:
 
     @app.get("/api/categories")
     def categories():
-        return taxonomy.public()
+        out = taxonomy.public()
+        if visual_cfg:
+            out["visual"] = [{"id": c["id"], "label": c.get("label", c["id"]), "prompts": c["prompts"]}
+                             for c in visual_cfg.get("categories", [])]
+        return out
 
     @app.post("/api/analyze")
     async def analyze(file: UploadFile = File(...), mode: str = Form("thorough"),
@@ -127,7 +132,8 @@ def create_app(analyzer_factory=None) -> FastAPI:
         from .pipeline.fusion import rescore_report
 
         try:
-            new = rescore_report(body.report, body.overrides, taxonomy.categories, taxonomy.groups, taxonomy.scoring)
+            new = rescore_report(body.report, body.overrides, taxonomy.categories, taxonomy.groups,
+                                 taxonomy.scoring, visual_cfg=visual_cfg)
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(400, f"Could not re-score this report: {exc}")
         job_id = (new.get("meta") or {}).get("job_id")

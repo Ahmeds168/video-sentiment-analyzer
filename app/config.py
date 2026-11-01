@@ -57,6 +57,8 @@ MODEL_LICENSES = {
                                           "url": "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb"},
     "Spectra abuse word list (Urdu/Punjabi/Hindi)": {"license": "own word list (config/abuse_lexicon.yaml)",
                                                       "commercial": True, "url": ""},
+    "openai/clip-vit-base-patch32": {"license": "MIT (model card describes research use; review before launch)",
+                                     "commercial": True, "url": "https://huggingface.co/openai/clip-vit-base-patch32"},
     "pyannote/speaker-diarization-3.1": {"license": "MIT", "commercial": True,
                                          "url": "https://huggingface.co/pyannote/speaker-diarization-3.1"},
 }
@@ -72,6 +74,8 @@ class Settings:
     categories_path: Path = field(default_factory=lambda: Path(_env("CATEGORIES", str(ROOT / "config" / "categories.yaml"))))
     abuse_lexicon_path: Path = field(default_factory=lambda: Path(_env("ABUSE_LEXICON", str(ROOT / "config" / "abuse_lexicon.yaml"))))
     enable_native_abuse: bool = field(default_factory=lambda: _flag("ENABLE_NATIVE_ABUSE", True))
+    visual_content_path: Path = field(default_factory=lambda: Path(_env("VISUAL_CONTENT", str(ROOT / "config" / "visual_content.yaml"))))
+    enable_visual_content: bool = field(default_factory=lambda: _flag("ENABLE_VISUAL_CONTENT", True))
     max_upload_mb: int = field(default_factory=lambda: int(_env("MAX_UPLOAD_MB", "500")))
     password: str | None = field(default_factory=lambda: os.getenv("VSA_PASSWORD") or None)   # protects the whole app
     # research (default) = most accurate models; commercial = only models whose licences allow paid use
@@ -103,6 +107,7 @@ class Settings:
     zero_shot_model: str | None = field(default_factory=lambda: os.getenv("VSA_ZERO_SHOT_MODEL") or None)
     speech_emotion_model: str = field(default_factory=lambda: _env("SER_MODEL", "superb/wav2vec2-base-superb-er"))
     face_model: str = field(default_factory=lambda: _env("FACE_MODEL", "trpakov/vit-face-expression"))
+    visual_content_model: str = field(default_factory=lambda: _env("VISUAL_CONTENT_MODEL", "openai/clip-vit-base-patch32"))
 
     def __post_init__(self):
         if self.license_profile not in ("research", "commercial"):
@@ -137,6 +142,7 @@ class Settings:
             "emotion_face": self.face_model if self.enable_visual else "off",
             "speakers": self.diarization_backend_label(),
             "native_abuse": "Spectra abuse word list (Urdu/Punjabi/Hindi)" if self.enable_native_abuse else "off",
+            "visual_content": self.visual_content_model if self.enable_visual_content else "off",
         }
 
     def credits(self) -> list[dict]:
@@ -157,6 +163,18 @@ class Settings:
         return {"pyannote": "pyannote/speaker-diarization-3.1",
                 "embedding": "speechbrain/spkrec-ecapa-voxceleb + agglomerative clustering",
                 "off": "off"}.get(backend, backend)
+
+
+def load_visual_config(path: Path | str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    ids = [c["id"] for c in cfg.get("categories", [])]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"Duplicate visual category ids in {path}")
+    for c in cfg.get("categories", []):
+        if not c.get("prompts"):
+            raise ValueError(f"Visual category {c['id']} needs prompts")
+    return cfg
 
 
 @lru_cache(maxsize=1)

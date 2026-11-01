@@ -1,0 +1,89 @@
+# ---------------------------------------------------------------------------
+# Visually disturbing content.
+#
+# A frame is sampled every `interval_seconds` and compared with the text
+# prompts below by CLIP (an image-text model). Each frame's probability is
+# shared between ALL prompts, including the neutral ones, so ordinary scenes
+# score low on every disturbing category. A category's frame score is the sum
+# of its prompts' probabilities, rescaled: below `floor` -> 0, at `full_at` -> 1.
+#
+# Edit prompts freely; more specific prompts work better than single words.
+# ---------------------------------------------------------------------------
+
+interval_seconds: 2
+max_frames: 900          # long videos: the interval grows so at most this many frames are checked
+floor: 0.15
+full_at: 0.6
+merge_gap_seconds: 3     # flagged frames closer than this form one time range
+thumbnail_px: 112        # blurred thumbnails in the report (never the clear frame)
+blur_radius: 7
+
+categories:
+  - id: violence
+    label: Violence / fighting
+    prompts:
+      - "a photo of people fighting"
+      - "a photo of a person being beaten or kicked"
+      - "a photo of a violent attack on a person"
+
+  - id: blood_gore
+    label: Blood / gore / injuries
+    prompts:
+      - "a photo of a bloody wound"
+      - "a photo of a person covered in blood"
+      - "a graphic photo of gore and severe injuries"
+
+  - id: weapons
+    label: Weapons
+    prompts:
+      - "a photo of a person holding a gun"
+      - "a photo of a rifle or pistol"
+      - "a photo of a person holding a knife as a weapon"
+
+  - id: dead_bodies
+    label: Dead bodies
+    prompts:
+      - "a photo of a dead body lying on the ground"
+      - "a photo of corpses"
+
+  - id: nudity
+    label: Nudity / sexual imagery
+    prompts:
+      - "a photo of a naked person"
+      - "an explicit sexual photo"
+
+  - id: self_harm_imagery
+    label: Self-harm imagery
+    prompts:
+      - "a photo of self-harm cuts on an arm"
+
+  - id: explosions_fire
+    label: Explosions / destruction
+    prompts:
+      - "a photo of a bomb explosion"
+      - "a photo of a building on fire after an attack"
+
+  - id: accidents
+    label: Accidents / crashes
+    prompts:
+      - "a photo of a serious car crash"
+      - "a photo of a wrecked vehicle after an accident"
+
+# Ordinary scenes: these soak up probability so normal frames don't get flagged.
+neutral_prompts:
+  - "a photo of a person talking to the camera"
+  - "a photo of a person giving a speech"
+  - "a photo of people sitting and talking"
+  - "a photo of a news studio"
+  - "a photo of a room interior"
+  - "a photo of a street with traffic"
+  - "a photo of a crowd of people"
+  - "a photo of text or a slide on a screen"
+  - "a photo of a landscape"
+  - "a photo of food"
+  - "a photo of an animal"
+  - "a photo of a car parked on a road"
+  - "a photo of a kitchen knife on a table with vegetables"
+  - "a photo of a red cloth or red paint"
+  - "a dark or blank screen"
+  - "a cartoon or animation"

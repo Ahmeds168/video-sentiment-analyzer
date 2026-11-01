@@ -115,6 +115,10 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .att-badge.quoted { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .att-badge.maybe { color: var(--accent); border-color: var(--accent); }
 .att-badge.own { color: var(--muted); }
+.thumbs { display: flex; flex-wrap: wrap; gap: 10px; }
+.thumb { border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 6px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; color: var(--text); font: inherit; }
+.thumb img { width: 112px; height: auto; border-radius: 6px; display: block; }
+.visual .fill.medium, .visual .fill.high { background: var(--high); }
 .ctx { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 4px 6px; }
 

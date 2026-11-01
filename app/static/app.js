@@ -114,12 +114,12 @@ function render(r, keep = false) {
 function renderGroups(cats) {
   const groups = {};
   cats.forEach((c) => (groups[c.group] ||= { label: c.group_label, items: [] }).items.push(c));
-  const order = ["hate", "harm", "rhetoric", "institutions", "prosocial", "context"];
+  const order = ["visual", "hate", "harm", "rhetoric", "institutions", "prosocial", "context"];
   const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
   $("#groups").innerHTML = keys.map((g) => {
     const items = groups[g].items.sort((a, b) => b.peak - a.peak);
     const row = (c, hidden) => `<div class="cat${hidden ? " extra" : ""}" data-cat="${c.id}" ${hidden ? "hidden" : ""}>
-        <span class="name">${esc(c.label)}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} seg</span>` : ""}</span>
+        <span class="name">${esc(c.label)}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} ${c.group === "visual" ? "range" : "seg"}</span>` : ""}</span>
         <span class="val">${c.peak.toFixed(2)}</span>
         <span class="track"><span class="fill ${c.severity}" style="width:${Math.max(2, c.peak * 100)}%"></span></span></div>`;
     const visible = items.filter((c, i) => i < 6 || c.peak >= 0.35);
@@ -136,11 +136,18 @@ function renderGroups(cats) {
 function openEvidence(id) {
   const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
   $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
-  const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
+  const stats = c.group === "visual"
+    ? `<p class="muted small">Average ${c.mean.toFixed(2)} · ${c.flagged_segments} time range(s) · ${pct(c.prevalence)} of sampled frames</p>`
+    : `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
+  const vis = c.group === "visual";
+  const spans = vis && (c.intervals || []).length ? `<p class="small">Seen at: ${c.intervals.map((i) => `<a href="#" class="jump" data-t="${i.start}">${esc(i.time)}</a>`).join(", ")}</p>` : "";
+  const ev = vis ? (c.evidence.length ? `<p class="muted small">Thumbnails are blurred on purpose. Tap one to jump to that moment in the video.</p><div class="thumbs">` + c.evidence.map((e) =>
+      `<button class="thumb" data-t="${e.start}">${e.thumbnail ? `<img src="${e.thumbnail}" alt="Blurred frame at ${esc(e.time)}">` : ""}<span class="mono small">${esc(e.time)} · ${e.score.toFixed(2)}</span></button>`).join("") + `</div>`
+      : `<p class="muted">No frame scored above the low threshold.</p>`)
+    : c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
-  $("#ev-body").innerHTML = stats + ev;
-  $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
+  $("#ev-body").innerHTML = stats + spans + ev;
+  $("#ev-body").querySelectorAll(".ev, .thumb, .jump").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); seek(+el.dataset.t); }));
   $("#evidence").showModal();
 }
 

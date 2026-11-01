@@ -38,12 +38,17 @@ def resolve_device(pref: str) -> str:
 
 class VideoAnalyzer:
     def __init__(self, settings, taxonomy, text=None, audio=None, visual=None, transcriber=None,
-                 diarizer=None):
+                 diarizer=None, visual_content=None):
         self.s = settings
         self.tax = taxonomy
         self.device = resolve_device(settings.device)
         self._text, self._audio, self._visual, self._transcriber = text, audio, visual, transcriber
         self._diarizer = diarizer
+        self._visual_content = visual_content
+        self.visual_cfg = None
+        if settings.enable_visual_content:
+            from ..config import load_visual_config
+            self.visual_cfg = load_visual_config(settings.visual_content_path)
 
     # -------------------------------------------------------- lazy components
     @property
@@ -73,6 +78,13 @@ class VideoAnalyzer:
             from .transcribe import Transcriber
             self._transcriber = Transcriber(self.s.whisper_model, self.device)
         return self._transcriber
+
+    @property
+    def visual_content(self):
+        if self._visual_content is None:
+            from .visual_content import VisualContentAnalyzer
+            self._visual_content = VisualContentAnalyzer(self.s, self.device, self.visual_cfg)
+        return self._visual_content
 
     @property
     def diarizer(self):
@@ -170,18 +182,23 @@ class VideoAnalyzer:
         ensure_ffmpeg()
         p(0.02, "Reading media")
         info = probe(path)
-        if not info["has_audio"]:
+        scan_frames = bool(self.s.enable_visual_content and info["has_video"])
+        if not info["has_audio"] and not scan_frames:
             raise RuntimeError("This file has no audio track, so there is no speech to analyse.")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            wav = extract_audio(path, Path(tmp) / "audio.wav")
-            p(0.06, "Transcribing speech (Whisper)")
-            tr = self.transcriber.transcribe(
-                str(wav), translate=self.s.translate,
-                progress=lambda f, stage: p(0.06 + 0.17 * f, f"{stage} · {round(f * 100)}%"))
-            need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
-            audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
-        segments, speaker_backend = self._speaker_stage(tr, audio_np, sr, num_speakers, p)
+        if info["has_audio"]:
+            with tempfile.TemporaryDirectory() as tmp:
+                wav = extract_audio(path, Path(tmp) / "audio.wav")
+                p(0.06, "Transcribing speech (Whisper)")
+                tr = self.transcriber.transcribe(
+                    str(wav), translate=self.s.translate,
+                    progress=lambda f, stage: p(0.06 + 0.17 * f, f"{stage} · {round(f * 100)}%"))
+                need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
+                audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
+            segments, speaker_backend = self._speaker_stage(tr, audio_np, sr, num_speakers, p)
+        else:   # silent video: only the frames can be checked
+            tr = {"language": None, "language_probability": 0.0, "translated": False, "segments": []}
+            audio_np, sr, segments, speaker_backend = None, SAMPLE_RATE, [], None
 
         meta = {
             "filename": filename or Path(path).name,
@@ -191,17 +208,26 @@ class VideoAnalyzer:
             "translated": tr["translated"],
             "mode": mode,
             "device": self.device,
-            "modalities": {"text": True,
-                           "voice": bool(self.s.enable_audio),
-                           "face": bool(self.s.enable_visual and info["has_video"])},
+            "modalities": {"text": bool(info["has_audio"]),
+                           "voice": bool(self.s.enable_audio and info["has_audio"]),
+                           "face": bool(self.s.enable_visual and info["has_video"]),
+                           "visual_content": scan_frames},
             "models": self.s.model_names(),
             "speaker_separation": speaker_backend or "off",
             "license_profile": self.s.license_profile,
             "credits": self.s.credits(),
         }
+        def scan(base: float, span: float):
+            p(base, "Scanning frames for disturbing content")
+            return self.visual_content.analyze(
+                str(path), info["duration"], self.tax.scoring.low,
+                progress=lambda f: p(base + span * f, f"Scanning frames for disturbing content · {round(f * 100)}%"))
+
         if not segments:
+            visual = scan(0.25, 0.7) if scan_frames else None
             meta["processing_seconds"] = round(time.time() - t0, 1)
-            return fusion.build_report(meta, [], self.tax.categories, self.tax.groups, self.tax.scoring)
+            return fusion.build_report(meta, [], self.tax.categories, self.tax.groups, self.tax.scoring,
+                                       visual=visual, visual_cfg=self.visual_cfg)
 
         text_out = self.analyze_text_segments(
             segments, mode, progress=lambda f, st: p(0.30 + 0.40 * f, st))
@@ -216,12 +242,15 @@ class VideoAnalyzer:
             p(0.84, "Analysing facial expressions")
             face_out = self.visual.analyze(str(path), segments)
 
+        visual = scan(0.86, 0.08) if scan_frames else None
+
         p(0.95, "Fusing modalities and building report")
         records = [fusion.build_segment(seg.as_dict(), text_out[i], audio_out[i], face_out[i],
                                         self.tax.categories, self.tax.scoring)
                    for i, seg in enumerate(segments)]
         meta["processing_seconds"] = round(time.time() - t0, 1)
-        report = fusion.build_report(meta, records, self.tax.categories, self.tax.groups, self.tax.scoring)
+        report = fusion.build_report(meta, records, self.tax.categories, self.tax.groups, self.tax.scoring,
+                                     visual=visual, visual_cfg=self.visual_cfg)
         p(1.0, "Done")
         return report
 

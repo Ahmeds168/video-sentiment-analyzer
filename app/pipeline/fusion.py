@@ -633,17 +633,61 @@ def aggregate_speakers(segments: list[dict], categories: list[Category], groups:
 
 
 def build_report(meta: dict, segments: list[dict], categories: list[Category],
-                 groups: dict[str, str], s: ScoringSettings) -> dict:
+                 groups: dict[str, str], s: ScoringSettings,
+                 visual: dict | None = None, visual_cfg: dict | None = None) -> dict:
+    vcats = aggregate_visual(visual, visual_cfg, s)
+    vflags = [{"id": c["id"], "label": c["label"], "severity": c["severity"], "peak": c["peak"],
+               "flagged_segments": c["flagged_segments"]} for c in vcats if c["peak"] >= s.medium]
+    vpeak = max((c["peak"] for c in vcats), default=0.0)
+    vprev = max((c["prevalence"] for c in vcats), default=0.0)
+    vrisk = clamp(0.8 * vpeak + 0.2 * vprev) if vcats else 0.0
+
     if not segments:
-        return {"meta": meta, "segments": [], "overall": {
-            "summary": "No speech was detected in this file, so there was nothing to analyse.",
-            "risk_score": 0, "risk_level": "none", "categories": [], "flags": [], "speakers": []}}
+        overall = {"risk_score": int(round(vrisk * 100)), "risk_level": severity(vrisk, s),
+                   "categories": vcats, "flags": sorted(vflags, key=lambda f: -f["peak"]), "speakers": []}
+        report = {"meta": meta, "segments": [], "overall": overall}
+        if visual:
+            report["visual"] = visual
+        overall["summary"] = summarize_no_speech(report, s)
+        return report
 
     overall = _profile(segments, categories, groups, s)
     overall["speakers"] = aggregate_speakers(segments, categories, groups, s)
+    if vcats:
+        overall["categories"] = overall["categories"] + vcats
+        overall["flags"] = sorted(overall["flags"] + vflags, key=lambda f: -f["peak"])
+        risk = max(overall["risk_score"] / 100.0, vrisk)
+        overall["risk_score"], overall["risk_level"] = int(round(risk * 100)), severity(risk, s)
     report = {"meta": meta, "overall": overall, "segments": segments}
+    if visual:
+        report["visual"] = visual
     overall["summary"] = summarize(report, s)
     return report
+
+
+def _visual_sentence(o: dict, s: ScoringSettings) -> str | None:
+    vis = sorted((c for c in o.get("categories", []) if c.get("group") == "visual" and c["peak"] >= s.medium),
+                 key=lambda c: -c["peak"])
+    if not vis:
+        return None
+    return "Visual content: " + "; ".join(
+        f"{c['label']} ({c['severity']}) at " + ", ".join(i["time"] for i in c["intervals"][:3])
+        for c in vis[:4]) + ". Thumbnails in the report are blurred."
+
+
+def summarize_no_speech(report: dict, s: ScoringSettings) -> str:
+    o, meta = report["overall"], report["meta"]
+    parts = ["No speech was detected in this file, so only the visual content was analysed."
+             if report.get("visual") else "No speech was detected in this file, so there was nothing to analyse."]
+    vs = _visual_sentence(o, s)
+    if vs:
+        parts.append(vs)
+    elif report.get("visual"):
+        parts.append("No visually disturbing content reached the medium threshold.")
+    if report.get("visual"):
+        parts.append(f"Overall risk score: {o['risk_score']}/100 ({o['risk_level']}). "
+                     "Scores are machine-learning estimates and should be reviewed by a person.")
+    return " ".join(parts)
 
 
 def summarize(report: dict, s: ScoringSettings) -> str:
@@ -671,7 +715,7 @@ def summarize(report: dict, s: ScoringSettings) -> str:
             f"{f['label']} ({f['severity']}, peak {f['peak']:.2f}, {f['flagged_segments']} flagged segment"
             f"{'s' if f['flagged_segments'] != 1 else ''})" for f in top) + ".")
         first = next((c for c in o["categories"] if c["id"] == top[0]["id"]), None)
-        if first and first["evidence"]:
+        if first and first["evidence"] and first["evidence"][0].get("text"):
             ev = first["evidence"][0]
             quote = ev["text"] if len(ev["text"]) <= 140 else ev["text"][:137] + "..."
             who = f" ({ev['speaker']})" if ev.get("speaker") else ""
@@ -723,6 +767,10 @@ def summarize(report: dict, s: ScoringSettings) -> str:
             parts.append(f"{worst['label']} has the highest risk score ({worst['risk_score']}/100"
                          + (", the others stay below the medium threshold)." if calm else ")."))
 
+    vs = _visual_sentence(o, s)
+    if vs:
+        parts.append(vs)
+
     d = o.get("delivery")
     if d and d.get("raised_voice_ratio", 0) >= 0.15:
         parts.append(f"The voice is noticeably raised for {round(d['raised_voice_ratio'] * 100)}% of speaking time.")
@@ -734,10 +782,69 @@ def summarize(report: dict, s: ScoringSettings) -> str:
 
 
 # --------------------------------------------------------------------------
+# Visual content (frames)
+# --------------------------------------------------------------------------
+def frame_category_scores(probs: dict[str, float], vcfg: dict) -> dict[str, float]:
+    """CLIP softmax probabilities over all prompts -> 0..1 score per visual category."""
+    floor, full = float(vcfg.get("floor", 0.15)), float(vcfg.get("full_at", 0.6))
+    out = {}
+    for c in vcfg.get("categories", []):
+        p = sum(float(probs.get(pr, 0.0)) for pr in c["prompts"])
+        out[c["id"]] = _r(clamp((p - floor) / max(1e-6, full - floor)))
+    return out
+
+
+def _intervals(times: list[float], interval: float, gap: float) -> list[tuple[float, float]]:
+    spans: list[list[float]] = []
+    for t in sorted(times):
+        if spans and t - spans[-1][1] <= gap:
+            spans[-1][1] = t
+        else:
+            spans.append([t, t])
+    return [(a, b + interval) for a, b in spans]
+
+
+def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings) -> list[dict]:
+    """visual = {"interval": seconds, "frames": [{"t", "scores"}], "thumbs": {str(t): data-uri}}"""
+    if not visual or not vcfg or not visual.get("frames"):
+        return []
+    frames, interval = visual["frames"], float(visual.get("interval", 2.0))
+    thumbs = visual.get("thumbs") or {}
+    gap = float(vcfg.get("merge_gap_seconds", 3)) + 1e-6
+    out = []
+    for c in vcfg.get("categories", []):
+        cid = c["id"]
+        scored = [(f["t"], float(f["scores"].get(cid, 0.0))) for f in frames]
+        peak = max((v for _, v in scored), default=0.0)
+        flagged_t = [t for t, v in scored if v >= s.flag_threshold]
+        spans = _intervals(flagged_t, interval, gap)
+        evidence, used = [], set()
+        for t, v in sorted((x for x in scored if x[1] >= s.low), key=lambda x: -x[1]):
+            span = next((i for i, (a, b) in enumerate(spans) if a <= t <= b), f"t{t}")
+            if span in used:
+                continue
+            used.add(span)
+            evidence.append({"start": t, "end": t + interval, "time": fmt_time(t), "score": _r(v), "text": "",
+                             "visual": True, **({"thumbnail": thumbs[str(t)]} if str(t) in thumbs else {})})
+            if len(evidence) >= 3:
+                break
+        out.append({
+            "id": cid, "label": c.get("label", cid), "group": "visual", "group_label": "Visual content",
+            "peak": _r(peak), "mean": _r(sum(v for _, v in scored) / len(scored)),
+            "prevalence": _r(len(flagged_t) / len(scored)), "flagged_segments": len(spans),
+            "quoted_flagged": 0, "severity": severity(peak, s),
+            "intervals": [{"start": _r(a, 2), "end": _r(b, 2), "time": f"{fmt_time(a)}–{fmt_time(b)}"}
+                          for a, b in spans],
+            "evidence": evidence,
+        })
+    return out
+
+
+# --------------------------------------------------------------------------
 # Reviewer corrections
 # --------------------------------------------------------------------------
 def rescore_report(report: dict, overrides: dict, categories: list[Category],
-                   groups: dict[str, str], s: ScoringSettings) -> dict:
+                   groups: dict[str, str], s: ScoringSettings, visual_cfg: dict | None = None) -> dict:
     """Apply reviewer attributions {segment_id: "quoted" | "own" | "auto"} and rebuild the report.
 
     Uses the raw scores stored in each segment, so no model has to run again."""
@@ -770,4 +877,4 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
         rebuilt["emotions"]["text"] = seg.get("emotions", {}).get("text")
         new.append(rebuilt)
     meta = dict(report.get("meta") or {})
-    return build_report(meta, new, categories, groups, s)
+    return build_report(meta, new, categories, groups, s, visual=report.get("visual"), visual_cfg=visual_cfg)
