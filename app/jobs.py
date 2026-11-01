@@ -1,0 +1,92 @@
+"""Background job queue. Models are large, so jobs run one at a time on a worker thread."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class Job:
+    id: str
+    path: Path
+    filename: str
+    mode: str
+    status: str = "queued"          # queued | running | done | error
+    progress: float = 0.0
+    stage: str = "Waiting in queue"
+    error: str | None = None
+    result: dict | None = None
+    created: float = field(default_factory=time.time)
+    finished: float | None = None
+
+    def public(self, include_result: bool = True) -> dict:
+        d = {"id": self.id, "filename": self.filename, "mode": self.mode, "status": self.status,
+             "progress": round(self.progress, 3), "stage": self.stage, "error": self.error,
+             "created": self.created, "finished": self.finished}
+        if include_result and self.result is not None:
+            d["result"] = self.result
+        return d
+
+
+class JobManager:
+    def __init__(self, settings, analyzer_factory):
+        self.s = settings
+        self._factory = analyzer_factory
+        self._analyzer = None
+        self._jobs: dict[str, Job] = {}
+        self._lock = threading.Lock()
+        self.model_lock = threading.Lock()   # one inference at a time
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vsa-worker")
+
+    @property
+    def analyzer(self):
+        with self._lock:
+            if self._analyzer is None:
+                self._analyzer = self._factory()
+            return self._analyzer
+
+    def submit(self, path: Path, filename: str, mode: str) -> Job:
+        job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode)
+        with self._lock:
+            self._jobs[job.id] = job
+        self._pool.submit(self._run, job)
+        return job
+
+    def get(self, job_id: str) -> Job | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:  # finished in an earlier server run?
+            saved = self.s.results_dir / f"{job_id}.json"
+            if saved.exists():
+                result = json.loads(saved.read_text(encoding="utf-8"))
+                job = Job(id=job_id, path=Path(result.get("meta", {}).get("stored_path", "")),
+                          filename=result.get("meta", {}).get("filename", ""),
+                          mode=result.get("meta", {}).get("mode", ""), status="done", progress=1.0,
+                          stage="Done", result=result)
+        return job
+
+    def _run(self, job: Job) -> None:
+        def progress(frac: float, stage: str) -> None:
+            job.progress = max(job.progress, min(1.0, frac))
+            job.stage = stage
+
+        job.status, job.stage = "running", "Loading models (first run downloads them)"
+        try:
+            with self.model_lock:
+                result = self.analyzer.analyze(job.path, mode=job.mode, filename=job.filename,
+                                               progress=progress)
+            result["meta"]["job_id"] = job.id
+            result["meta"]["stored_path"] = str(job.path)
+            (self.s.results_dir / f"{job.id}.json").write_text(json.dumps(result), encoding="utf-8")
+            job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
+        except Exception as exc:  # report the failure to the UI instead of dying silently
+            traceback.print_exc()
+            job.status, job.error, job.stage = "error", str(exc), "Failed"
+        finally:
+            job.finished = time.time()

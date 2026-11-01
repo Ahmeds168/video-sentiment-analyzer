@@ -1,0 +1,96 @@
+"""FastAPI server: upload a video, poll the job, get the detailed report."""
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .config import get_settings, load_taxonomy
+from .jobs import JobManager
+
+ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
+               ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
+STATIC = Path(__file__).parent / "static"
+
+
+class TextIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=20_000)
+    mode: str = "thorough"
+
+
+def create_app(analyzer_factory=None) -> FastAPI:
+    settings = get_settings()
+    taxonomy = load_taxonomy(settings.categories_path)
+
+    if analyzer_factory is None:
+        def analyzer_factory():
+            from .pipeline.analyzer import VideoAnalyzer
+            return VideoAnalyzer(settings, taxonomy)
+
+    jobs = JobManager(settings, analyzer_factory)
+    app = FastAPI(title="Video Sentiment Analyzer", version="1.0.0",
+                  description="Multimodal, multi-category sentiment and harmful-speech analysis of spoken video.")
+    app.state.jobs = jobs
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok", "models": settings.model_names(), "mode": settings.mode}
+
+    @app.get("/api/categories")
+    def categories():
+        return taxonomy.public()
+
+    @app.post("/api/analyze")
+    async def analyze(file: UploadFile = File(...), mode: str = Form("thorough")):
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in ALLOWED_EXT:
+            raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}")
+        if mode not in ("thorough", "fast"):
+            raise HTTPException(400, "mode must be 'thorough' or 'fast'")
+        dest = settings.upload_dir / f"{uuid.uuid4().hex}{ext}"
+        limit = settings.max_upload_mb * 1024 * 1024
+        size = 0
+        with open(dest, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(413, f"File is larger than {settings.max_upload_mb} MB")
+                out.write(chunk)
+        job = jobs.submit(dest, file.filename or dest.name, mode)
+        return {"job_id": job.id, "status": job.status}
+
+    @app.get("/api/jobs/{job_id}")
+    def job_status(job_id: str, include_result: bool = True):
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        return job.public(include_result=include_result)
+
+    @app.get("/api/jobs/{job_id}/media", include_in_schema=False)
+    def job_media(job_id: str):
+        job = jobs.get(job_id)
+        if job is None or not job.path or not Path(job.path).exists():
+            raise HTTPException(404, "Media not found")
+        return FileResponse(job.path)
+
+    @app.post("/api/analyze-text")
+    def analyze_text(body: TextIn):
+        """Run only the text models - useful for quickly testing the categories."""
+        with jobs.model_lock:
+            return jobs.analyzer.analyze_text(body.text, mode=body.mode)
+
+    return app
+
+
+app = create_app()

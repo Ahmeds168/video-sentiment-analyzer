@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spectra · Speech Sentiment Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Spectra</div>
+    <nav><a href="/docs" target="_blank" rel="noopener">API docs</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="upload" class="card hero">
+    <h1>Detailed sentiment analysis for spoken video</h1>
+    <p class="muted">Upload a video of someone speaking. Spectra transcribes it, then nine machine-learning models read the words, the voice and the face to score 40+ categories — from misogyny, antisemitism and Islamophobia to sarcasm, propaganda and empathy.</p>
+
+    <label id="drop" class="drop" tabindex="0">
+      <input id="file" type="file" accept="video/*,audio/*" hidden>
+      <span class="drop-icon" aria-hidden="true">⬆</span>
+      <span id="drop-text"><strong>Choose a video</strong> or drag it here</span>
+      <span class="muted small">MP4, MOV, MKV, WEBM, AVI or audio files</span>
+    </label>
+
+    <div class="row">
+      <div class="seg-control" role="radiogroup" aria-label="Analysis mode">
+        <label><input type="radio" name="mode" value="thorough" checked><span>Thorough</span></label>
+        <label><input type="radio" name="mode" value="fast"><span>Fast</span></label>
+      </div>
+      <button id="go" class="btn primary" disabled>Analyze</button>
+    </div>
+    <p class="muted small">Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
+
+    <details class="text-test">
+      <summary>Test with text instead</summary>
+      <textarea id="text-in" rows="4" placeholder="Paste a few sentences to see how they are scored…"></textarea>
+      <button id="go-text" class="btn">Analyze text</button>
+    </details>
+  </section>
+
+  <section id="progress" class="card" hidden>
+    <div class="prog-head"><strong id="stage">Uploading…</strong><span id="pct" class="mono">0%</span></div>
+    <div class="bar"><div id="bar-fill"></div></div>
+    <p class="muted small">The first run downloads the models (about 3 GB), so it takes longer. Later runs start straight away.</p>
+  </section>
+
+  <section id="error" class="card error" hidden></section>
+
+  <section id="results" hidden>
+    <div class="grid top-grid">
+      <div class="card media-card">
+        <video id="player" controls playsinline></video>
+        <div id="meta" class="meta muted small"></div>
+      </div>
+      <div class="card risk-card">
+        <div class="risk">
+          <div class="risk-num" id="risk-num">0</div>
+          <div><div class="eyebrow">Risk score</div><div id="risk-level" class="pill">none</div></div>
+        </div>
+        <p id="summary"></p>
+        <div id="flags" class="chips"></div>
+        <div class="actions">
+          <button id="dl" class="btn">Download JSON report</button>
+          <button id="again" class="btn ghost">Analyze another</button>
+        </div>
+      </div>
+    </div>
+
+    <h2>Categories</h2>
+    <p class="muted small">Bar length is the peak score in any segment. Tap a category to see the exact moments that triggered it.</p>
+    <div id="groups" class="grid groups"></div>
+
+    <h2>Emotion &amp; tone</h2>
+    <div class="grid charts">
+      <div class="card"><h3>Fused emotions <span class="muted small">words + voice + face</span></h3><canvas id="c-emotions"></canvas></div>
+      <div class="card"><h3>Sentiment over time</h3><canvas id="c-timeline"></canvas></div>
+      <div class="card"><h3>Detailed emotions <span class="muted small">from words, 28 classes</span></h3><canvas id="c-detailed"></canvas></div>
+      <div class="card"><h3>Delivery</h3><div id="delivery" class="stats"></div></div>
+    </div>
+
+    <h2>Transcript</h2>
+    <div id="transcript" class="card transcript"></div>
+  </section>
+</main>
+
+<dialog id="evidence">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h3 id="ev-title"></h3>
+  <div id="ev-body"></div>
+</dialog>
+</body>
+</html>

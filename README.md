@@ -1,0 +1,186 @@
+# Spectra — Detailed Sentiment Analysis for Spoken Video
+
+Upload a video of someone speaking. Spectra transcribes the speech, then reads
+**the words, the voice and the face** with nine machine-learning models and
+scores **44 categories** for every sentence — from misogyny, antisemitism and
+Islamophobia to sarcasm, propaganda, threats and empathy — plus 28 emotions,
+vocal delivery and facial expression. Every flag links to the exact moment in
+the video that triggered it.
+
+## How it works
+
+```
+video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript (+ English translation)
+  │                    │                          │
+  │                    │                          ├─► sentiment (3)       RoBERTa
+  │                    │                          ├─► emotions (28)       RoBERTa / GoEmotions
+  │                    │                          ├─► toxicity (7)        Detoxify
+  │                    │                          ├─► hate speech         RoBERTa / Dynabench
+  │                    │                          ├─► irony / sarcasm     RoBERTa
+  │                    │                          └─► 40+ categories      DeBERTa-v3 zero-shot NLI
+  │                    ├─► voice emotion (4)  wav2vec2
+  │                    └─► prosody: pitch, pitch variability, loudness, pauses, speech rate, raised voice
+  └─► frames ─► face detection (OpenCV) ─► facial expression (7)  ViT
+                                   │
+                    fusion: corroboration · target detection · counter-speech
+                            · multimodal emotion · words-vs-delivery mismatch
+                                   │
+                           report (JSON + dashboard)
+```
+
+| Stage | Model | Output |
+|---|---|---|
+| Speech-to-text | `faster-whisper` (`small` by default) | Timed transcript, language detection, translation to English |
+| Sentiment | `cardiffnlp/twitter-roberta-base-sentiment-latest` | negative / neutral / positive |
+| Emotions | `SamLowe/roberta-base-go_emotions` | 28 emotions (anger, disgust, grief, pride, remorse…) |
+| Toxicity | `detoxify` (unbiased) | toxicity, severe toxicity, obscene, identity attack, insult, threat, sexual explicit |
+| Hate speech | `facebook/roberta-hate-speech-dynabench-r4-target` | hate probability |
+| Sarcasm | `cardiffnlp/twitter-roberta-base-irony` | irony probability |
+| Fine categories | `MoritzLaurer/deberta-v3-base-zeroshot-v2.0` | each hypothesis in `config/categories.yaml` |
+| Voice emotion | `superb/wav2vec2-base-superb-er` | angry / happy / sad / neutral |
+| Face | OpenCV Haar cascade + `trpakov/vit-face-expression` | 7 facial expressions |
+
+**Non-English speech (e.g. Urdu, Sindhi, Arabic)** is transcribed in the original
+language *and* translated to English by Whisper. The English-trained
+classifiers analyse the translation; the dashboard shows both.
+
+## The 44 categories
+
+* **Hate & identity bias (18):** misogyny, misandry, antisemitism, Islamophobia,
+  anti-Christian, anti-Hindu, sectarianism, other religious hatred, racism,
+  xenophobia, ethnic/tribal hatred, homophobia, transphobia, ableism, ageism,
+  casteism, classism, body shaming
+* **Harmful speech (10):** dehumanisation, incitement to violence, threats,
+  harassment, extremism, encouraging self-harm, identity attack, severe
+  toxicity, profanity, sexually explicit language
+* **Rhetoric & manipulation (11):** stereotyping, conspiracy theory,
+  fear-mongering, us-vs-them polarisation, propaganda, manipulation/gaslighting,
+  condescension, verbal aggression, sarcasm, unsupported claims, politically charged
+* **Prosocial (5):** counter-speech, empathy, respect/inclusiveness, hope, constructive criticism
+
+Together with 3 sentiment scores, 28 text emotions, 7 toxicity signals, hate,
+irony, 4 vocal emotions, 7 facial expressions, 7 prosody features, fused
+emotions and words-vs-delivery mismatch, each segment is described by **100+
+parameters**.
+
+### Adding your own category
+
+No code changes — add an entry to `config/categories.yaml`:
+
+```yaml
+  - id: anti_pashtun
+    label: Anti-Pashtun prejudice
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against Pashtun people."
+    targets: [pashtun, pashtuns, pathan, pathans, pakhtun]
+```
+
+Then test it instantly with **Test with text instead** on the home page, or
+`python cli.py --text "your sentence"`.
+
+### Reducing false positives
+
+Zero-shot models tend to over-fire on *any* mention of a group. Three checks
+keep scores honest for the hate categories:
+
+1. **Corroboration** — the zero-shot score is scaled by how strongly the
+   dedicated hate/toxicity models agree (`zero_shot_floor`).
+2. **Target detection** — if no word naming the group appears, the score is
+   reduced (`target_absent_penalty`).
+3. **Counter-speech** — someone *condemning* Islamophobia is not Islamophobic;
+   strong counter-speech with weak hate signals lowers the score
+   (`counter_speech_dampening`).
+
+All weights and thresholds live at the top of `categories.yaml`.
+
+## Run it
+
+Requires Python 3.10+ and [FFmpeg](https://ffmpeg.org/download.html) on PATH.
+
+```bash
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # or the CUDA build
+pip install -r requirements.txt
+uvicorn app.main:app --port 8000
+```
+
+Open http://localhost:8000. The first analysis downloads the models (about
+3 GB, cached in `~/.cache/huggingface`); later runs start immediately.
+
+**Docker**
+
+```bash
+docker build -t spectra .
+docker run -p 8000:8000 -v spectra-data:/app/data spectra
+```
+
+**Command line**
+
+```bash
+python cli.py speech.mp4 -o report.json            # full analysis
+python cli.py speech.mp4 --mode fast               # screen first, faster
+python cli.py --text "Women shouldn't be allowed to vote."
+```
+
+### Speed
+
+On a laptop CPU a 5-minute video takes roughly 3–6 minutes in thorough mode
+(the zero-shot step is the heaviest: ~44 hypotheses × every segment). An NVIDIA
+GPU makes it 5–10× faster. **Fast mode** runs the fine-grained checks only on
+segments that the cheap models flag as negative, toxic or mentioning a group.
+
+### Configuration (environment variables)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VSA_DEVICE` | `auto` | `cpu`, `cuda` or auto-detect |
+| `VSA_MODE` | `thorough` | default mode |
+| `VSA_WHISPER_MODEL` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3` (bigger = more accurate) |
+| `VSA_ZERO_SHOT_MODEL` | `MoritzLaurer/deberta-v3-base-zeroshot-v2.0` | use `…-large-zeroshot-v2.0` for higher accuracy on GPU |
+| `VSA_TRANSLATE` | `1` | translate non-English speech to English before analysis |
+| `VSA_ENABLE_AUDIO` / `VSA_ENABLE_VISUAL` | `1` | turn voice / face analysis off |
+| `VSA_FRAMES_PER_SEGMENT` | `3` | frames sampled per segment for face analysis |
+| `VSA_MAX_UPLOAD_MB` | `500` | upload limit |
+| `VSA_DATA_DIR` | `./data` | uploads and saved reports |
+
+Every model name can be swapped too (`VSA_SENTIMENT_MODEL`, `VSA_EMOTION_MODEL`,
+`VSA_HATE_MODEL`, `VSA_IRONY_MODEL`, `VSA_SER_MODEL`, `VSA_FACE_MODEL`, `VSA_DETOXIFY`).
+
+## API
+
+Interactive docs at `/docs`.
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/analyze` | multipart `file` (+ `mode`) → `{job_id}` |
+| `GET` | `/api/jobs/{id}` | status, progress, stage and the report when done |
+| `GET` | `/api/jobs/{id}/media` | the uploaded file |
+| `POST` | `/api/analyze-text` | `{"text": "..."}` → report (text models only) |
+| `GET` | `/api/categories` | the active taxonomy |
+
+The report contains `meta`, `overall` (risk score 0–100, summary, flags, every
+category with peak / mean / prevalence / evidence with timestamps, emotions,
+delivery, face) and `segments` (every score for every sentence).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt soundfile
+pytest -q
+```
+
+The tests replace the neural networks with deterministic fakes, so they run in
+seconds and check scoring, fusion, fast-mode screening, aggregation and the API.
+
+## Limitations & responsible use
+
+* Scores are **probabilistic estimates**, not verdicts. Review flagged moments
+  yourself before acting on them — especially anything affecting a person.
+* Classifiers are trained mostly on English social-media text. Translated speech,
+  dialects, code-switching, satire and in-group reclaimed language reduce accuracy.
+* The models carry biases from their training data and can over- or under-flag
+  some groups. Tune thresholds on your own labelled examples.
+* There is no speaker separation yet: with several speakers, all speech is
+  scored together. Speaker diarisation (e.g. `pyannote.audio`) is the natural next step.
+* Facial expression ≠ felt emotion, and voice emotion uses only four classes.

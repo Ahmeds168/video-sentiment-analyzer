@@ -1,0 +1,204 @@
+/* Spectra front-end: upload, poll, render report. No build step. */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60), s = t % 60; return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; };
+const pct = (x) => `${Math.round((x || 0) * 100)}%`;
+
+let file = null, report = null, mediaUrl = null, charts = [];
+
+/* ------------------------------------------------------------ upload UI */
+const drop = $("#drop"), input = $("#file");
+function pick(f) {
+  if (!f) return;
+  file = f;
+  $("#drop-text").innerHTML = `<strong>${esc(f.name)}</strong> · ${(f.size / 1048576).toFixed(1)} MB`;
+  $("#go").disabled = false;
+}
+input.addEventListener("change", () => pick(input.files[0]));
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") input.click(); });
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => pick(e.dataTransfer.files[0]));
+
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+function show(id) { ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id)); }
+function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
+function fail(msg) { show("#error"); $("#error").innerHTML = `<strong>Analysis failed.</strong> ${esc(msg)} <p><button class="btn" onclick="location.reload()">Try again</button></p>`; }
+
+$("#go").addEventListener("click", () => {
+  if (!file) return;
+  show("#progress"); setProgress(0, "Uploading…");
+  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode());
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/analyze");
+  xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(0.05 * e.loaded / e.total, `Uploading… ${pct(e.loaded / e.total)}`);
+  xhr.onload = () => {
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status >= 300) return fail(data.detail || xhr.statusText);
+    mediaUrl = URL.createObjectURL(file);
+    poll(data.job_id);
+  };
+  xhr.onerror = () => fail("Network error while uploading.");
+  xhr.send(fd);
+});
+
+async function poll(id) {
+  try {
+    const r = await fetch(`/api/jobs/${id}`); const j = await r.json();
+    if (!r.ok) return fail(j.detail || "Job not found");
+    setProgress(0.05 + 0.95 * j.progress, j.stage);
+    if (j.status === "done") return render(j.result);
+    if (j.status === "error") return fail(j.error);
+    setTimeout(() => poll(id), 1500);
+  } catch (e) { setTimeout(() => poll(id), 3000); }
+}
+
+$("#go-text").addEventListener("click", async () => {
+  const text = $("#text-in").value.trim(); if (!text) return;
+  show("#progress"); setProgress(0.3, "Running text models…");
+  try {
+    const r = await fetch("/api/analyze-text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode: mode() }) });
+    const j = await r.json(); if (!r.ok) return fail(j.detail || r.statusText);
+    mediaUrl = null; render(j);
+  } catch (e) { fail(e.message); }
+});
+
+$("#again").addEventListener("click", () => location.reload());
+$("#dl").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = (report.meta.filename || "text").replace(/\.[^.]+$/, "") + "-sentiment-report.json"; a.click();
+});
+
+/* --------------------------------------------------------------- render */
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
+
+function render(r) {
+  report = r; show("#results"); window.scrollTo({ top: 0 });
+  const o = r.overall, m = r.meta;
+  const player = $("#player");
+  if (mediaUrl) { player.src = mediaUrl; player.hidden = false; player.classList.toggle("audio-only", !m.modalities?.face); }
+  else player.closest(".media-card").hidden = true;
+
+  const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
+    m.language && `<span>Language: ${esc(m.language)}${m.translated ? " → English" : ""}</span>`,
+    `<span>Mode: ${esc(m.mode)}</span>`, m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
+    m.modalities && `<span>Modalities: ${Object.entries(m.modalities).filter(([, v]) => v).map(([k]) => k).join(", ")}</span>`];
+  $("#meta").innerHTML = metaBits.filter(Boolean).join("");
+
+  $("#risk-num").textContent = o.risk_score;
+  $("#risk-level").textContent = o.risk_level; $("#risk-level").className = `pill ${o.risk_level}`;
+  $("#summary").textContent = o.summary;
+  $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
+  $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
+
+  renderGroups(o.categories || []);
+  charts.forEach((c) => c.destroy()); charts = [];
+  if (window.Chart && r.segments.length) renderCharts(r);
+  renderDelivery(o);
+  renderTranscript(r.segments);
+}
+
+function renderGroups(cats) {
+  const groups = {};
+  cats.forEach((c) => (groups[c.group] ||= { label: c.group_label, items: [] }).items.push(c));
+  const order = ["hate", "harm", "rhetoric", "prosocial"];
+  const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
+  $("#groups").innerHTML = keys.map((g) => {
+    const items = groups[g].items.sort((a, b) => b.peak - a.peak);
+    const row = (c, hidden) => `<div class="cat${hidden ? " extra" : ""}" data-cat="${c.id}" ${hidden ? "hidden" : ""}>
+        <span class="name">${esc(c.label)}${c.flagged_segments ? ` <span class="muted small">· ${c.flagged_segments} seg</span>` : ""}</span>
+        <span class="val">${c.peak.toFixed(2)}</span>
+        <span class="track"><span class="fill ${c.severity}" style="width:${Math.max(2, c.peak * 100)}%"></span></span></div>`;
+    const visible = items.filter((c, i) => i < 6 || c.peak >= 0.35);
+    const rest = items.filter((c) => !visible.includes(c));
+    return `<div class="card ${g}"><h3>${esc(groups[g].label)}</h3>${visible.map((c) => row(c, false)).join("")}${rest.map((c) => row(c, true)).join("")}
+      ${rest.length ? `<button class="more">Show ${rest.length} more</button>` : ""}</div>`;
+  }).join("");
+  $("#groups").querySelectorAll(".cat").forEach((el) => el.addEventListener("click", () => openEvidence(el.dataset.cat)));
+  $("#groups").querySelectorAll(".more").forEach((b) => b.addEventListener("click", () => {
+    b.parentElement.querySelectorAll(".extra").forEach((x) => (x.hidden = false)); b.remove();
+  }));
+}
+
+function openEvidence(id) {
+  const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
+  $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
+  const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
+  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span><div>${esc(e.text)}</div></div>`).join("")
+    : `<p class="muted">No segment scored above the low threshold.</p>`;
+  $("#ev-body").innerHTML = stats + ev;
+  $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
+  $("#evidence").showModal();
+}
+
+function renderCharts(r) {
+  const text = css("--text"), muted = css("--muted"), grid = css("--border"), accent = css("--accent");
+  Chart.defaults.color = muted; Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  const fused = r.overall.emotions.fused || {};
+  const labels = Object.keys(fused);
+  charts.push(new Chart($("#c-emotions"), {
+    type: "radar",
+    data: { labels, datasets: [{ data: labels.map((k) => fused[k]), backgroundColor: accent + "33", borderColor: accent, pointBackgroundColor: accent, borderWidth: 2 }] },
+    options: { plugins: { legend: { display: false } }, scales: { r: { beginAtZero: true, grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text }, ticks: { display: false } } } },
+  }));
+
+  const segs = r.segments;
+  charts.push(new Chart($("#c-timeline"), {
+    type: "line",
+    data: { labels: segs.map((s) => fmt(s.start)), datasets: [{ label: "Sentiment (−1 to +1)", data: segs.map((s) => s.valence), borderColor: accent, backgroundColor: accent + "22", fill: true, tension: 0.3, pointRadius: 2 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (ctx) => segs[ctx.dataIndex].text.slice(0, 90) } } },
+      scales: { y: { min: -1, max: 1, grid: { color: grid } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } },
+      onClick: (_, els) => els.length && seek(segs[els[0].index].start) },
+  }));
+
+  const det = r.overall.emotions.text_detailed || [];
+  charts.push(new Chart($("#c-detailed"), {
+    type: "bar",
+    data: { labels: det.map((d) => d.label), datasets: [{ data: det.map((d) => d.score), backgroundColor: accent, borderRadius: 4 }] },
+    options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, grid: { color: grid } }, y: { grid: { display: false } } } },
+  }));
+}
+
+function renderDelivery(o) {
+  const d = o.delivery, f = o.face, items = [];
+  if (d) {
+    items.push(["Speech rate", d.speech_rate_wpm ? `${Math.round(d.speech_rate_wpm)} wpm` : "—"]);
+    items.push(["Pitch", d.pitch_mean_hz ? `${Math.round(d.pitch_mean_hz)} Hz` : "—"]);
+    items.push(["Pitch variability", d.pitch_variability_hz ? `±${Math.round(d.pitch_variability_hz)} Hz` : "—"]);
+    items.push(["Raised voice", pct(d.raised_voice_ratio)]);
+    items.push(["Pauses", pct(d.pause_ratio)]);
+    const v = d.vocal_emotions && Object.entries(d.vocal_emotions).filter(([k]) => k !== "neutral").sort((a, b) => b[1] - a[1])[0];
+    if (v) items.push(["Strongest vocal emotion", `${v[0]} ${pct(v[1])}`]);
+  }
+  if (f) {
+    items.push(["Face visible", pct(f.face_visible_ratio)]);
+    const e = f.expressions && Object.entries(f.expressions).filter(([k]) => k !== "neutral").sort((a, b) => b[1] - a[1])[0];
+    if (e) items.push(["Strongest facial expression", `${e[0]} ${pct(e[1])}`]);
+  }
+  if (o.tone_mismatch_mean != null) items.push(["Words vs delivery mismatch", pct(o.tone_mismatch_mean)]);
+  const s = o.sentiment?.time_share;
+  if (s) items.push(["Negative / positive time", `${pct(s.negative)} / ${pct(s.positive)}`]);
+  $("#delivery").innerHTML = items.length ? items.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("")
+    : `<p class="muted">Voice and face analysis were not available for this input.</p>`;
+}
+
+function renderTranscript(segs) {
+  const th = { low: 0.35, medium: 0.55, high: 0.75 };
+  const lvl = (v) => (v >= th.high ? "high" : v >= th.medium ? "medium" : "low");
+  const labels = Object.fromEntries(report.overall.categories.filter((c) => c.group !== "prosocial").map((c) => [c.id, c.label]));
+  $("#transcript").innerHTML = segs.map((s) => {
+    const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([k, v]) => `<span class="tag ${lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
+    const cls = s.valence <= -0.4 ? "neg" : s.valence >= 0.4 ? "pos" : "";
+    return `<div class="seg ${cls}" data-t="${s.start}"><span class="t">${fmt(s.start)}</span><div>${esc(s.text)}
+      ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}</div></div>`;
+  }).join("");
+  $("#transcript").querySelectorAll(".seg").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
+  const player = $("#player");
+  player.ontimeupdate = () => {
+    const t = player.currentTime;
+    $("#transcript").querySelectorAll(".seg").forEach((el, i) => el.classList.toggle("active", t >= segs[i].start && t < segs[i].end));
+  };
+}

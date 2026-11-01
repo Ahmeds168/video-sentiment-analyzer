@@ -1,0 +1,110 @@
+"""Speech-to-text with faster-whisper (CTranslate2 build of OpenAI Whisper).
+
+For non-English speech we run Whisper twice: once to transcribe the original
+language (shown to the user) and once with task="translate" to get English
+text, which the English-trained classifiers analyse far more accurately.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Segment:
+    id: int
+    start: float
+    end: float
+    text: str
+    original_text: str | None = None
+
+    @property
+    def duration(self) -> float:
+        return max(0.0, self.end - self.start)
+
+    @property
+    def n_words(self) -> int:
+        return len(self.text.split())
+
+    def as_dict(self) -> dict:
+        d = {"id": self.id, "start": self.start, "end": self.end, "text": self.text}
+        if self.original_text:
+            d["original_text"] = self.original_text
+        return d
+
+
+def merge_short(segments: list[Segment], min_dur: float = 1.2, min_words: int = 3,
+                max_dur: float = 25.0) -> list[Segment]:
+    """Glue tiny fragments ("Yes.", "Okay so") onto their neighbour so each
+    segment carries enough context for the classifiers."""
+    merged: list[Segment] = []
+    for seg in segments:
+        text = seg.text.strip()
+        if not text:
+            continue
+        seg = Segment(seg.id, seg.start, seg.end, text, seg.original_text)
+        if merged:
+            prev = merged[-1]
+            tiny = seg.duration < min_dur or seg.n_words < min_words
+            prev_tiny = prev.duration < min_dur or prev.n_words < min_words
+            if (tiny or prev_tiny) and (seg.end - prev.start) <= max_dur:
+                prev.end = seg.end
+                prev.text = f"{prev.text} {seg.text}"
+                if prev.original_text or seg.original_text:
+                    prev.original_text = f"{prev.original_text or ''} {seg.original_text or ''}".strip()
+                continue
+        merged.append(seg)
+    for i, seg in enumerate(merged):
+        seg.id = i
+    return merged
+
+
+def attach_original(analysis: list[Segment], original: list[Segment]) -> None:
+    """Attach original-language text to each (translated) analysis segment by time overlap."""
+    for seg in analysis:
+        parts = [o.text.strip() for o in original
+                 if min(seg.end, o.end) - max(seg.start, o.start) > 0.25 * max(o.duration, 0.01)]
+        seg.original_text = " ".join(parts) or None
+
+
+class Transcriber:
+    def __init__(self, model_size: str = "small", device: str = "cpu", beam_size: int = 5):
+        self.model_size = model_size
+        self.device = device
+        self.beam_size = beam_size
+        self._model = None
+
+    @property
+    def model(self):
+        if self._model is None:
+            from faster_whisper import WhisperModel
+
+            compute = "float16" if self.device == "cuda" else "int8"
+            self._model = WhisperModel(self.model_size, device=self.device, compute_type=compute)
+        return self._model
+
+    def _run(self, wav_path: str, task: str, language: str | None = None):
+        segments, info = self.model.transcribe(
+            wav_path, task=task, language=language, beam_size=self.beam_size,
+            vad_filter=True, condition_on_previous_text=False)
+        segs = [Segment(i, float(s.start), float(s.end), s.text.strip()) for i, s in enumerate(segments)]
+        return [s for s in segs if s.text], info
+
+    def transcribe(self, wav_path: str, translate: bool = True) -> dict:
+        original, info = self._run(wav_path, "transcribe")
+        language = info.language
+        translated = False
+        analysis = original
+        if translate and language != "en" and original:
+            analysis, _ = self._run(wav_path, "translate", language=language)
+            translated = True
+            if not analysis:  # translation failed -> fall back to original text
+                analysis, translated = original, False
+        analysis = merge_short(analysis)
+        if translated:
+            attach_original(analysis, original)
+        return {
+            "language": language,
+            "language_probability": round(float(info.language_probability), 3),
+            "translated": translated,
+            "segments": analysis,
+        }

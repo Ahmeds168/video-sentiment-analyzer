@@ -1,0 +1,52 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings, load_taxonomy
+from app.main import create_app
+from app.pipeline.analyzer import VideoAnalyzer
+from tests.fakes import FakeAudio, FakeText, FakeTranscriber, FakeVisual
+from tests.test_pipeline import media  # noqa: F401  (fixture)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    from app import config
+    config.get_settings.cache_clear()
+    factory = lambda: VideoAnalyzer(Settings(device="cpu"), load_taxonomy(), text=FakeText(), audio=FakeAudio(),
+                                    visual=FakeVisual(), transcriber=FakeTranscriber())
+    return TestClient(create_app(factory))
+
+
+def test_index_health_categories(client):
+    assert client.get("/").status_code == 200
+    assert client.get("/api/health").json()["status"] == "ok"
+    assert len(client.get("/api/categories").json()["categories"]) >= 40
+
+
+def test_rejects_bad_files(client):
+    r = client.post("/api/analyze", files={"file": ("x.exe", b"abc")})
+    assert r.status_code == 400
+
+
+def test_upload_and_poll(client, media):  # noqa: F811
+    with open(media, "rb") as f:
+        r = client.post("/api/analyze", files={"file": ("clip.mp4", f, "video/mp4")}, data={"mode": "fast"})
+    assert r.status_code == 200
+    job_id = r.json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/jobs/{job_id}").json()
+        if j["status"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    assert j["status"] == "done", j
+    assert j["result"]["overall"]["risk_score"] > 0
+    assert client.get(f"/api/jobs/{job_id}/media").status_code == 200
+    assert client.get("/api/jobs/nope").status_code == 404
+
+
+def test_text_endpoint(client):
+    r = client.post("/api/analyze-text", json={"text": "All muslims are terrorists and like rats."})
+    assert r.status_code == 200 and r.json()["overall"]["flags"]

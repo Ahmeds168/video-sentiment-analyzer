@@ -1,0 +1,353 @@
+# ---------------------------------------------------------------------------
+# Detailed sentiment / harmful-speech taxonomy
+#
+# Every category is scored for every transcript segment (0.0 - 1.0).
+#
+#   source: zero_shot  -> an NLI transformer tests each hypothesis against the
+#                         segment text (multi-label); the max hypothesis wins.
+#   source: signal     -> value comes straight from a dedicated classifier
+#                         (Detoxify / hate-speech model / irony model).
+#   source: blend      -> (1 - signal_weight) * zero_shot + signal_weight * signal
+#
+#   targets:     words that name the targeted group. If none appear in the
+#                segment, the zero-shot score is multiplied by
+#                target_absent_penalty (reduces false positives).
+#   corroborate: zero-shot score is scaled by how strongly the dedicated hate /
+#                toxicity models agree (see zero_shot_floor).
+#   dampen:      score is reduced when the segment is counter-speech, e.g.
+#                someone *condemning* Islamophobia is not Islamophobic.
+#
+# Add, remove or edit categories freely - no code changes needed.
+# Available signals: toxicity, severe_toxicity, obscene, identity_attack,
+#                    insult, threat, sexual_explicit, hate, irony
+# ---------------------------------------------------------------------------
+
+settings:
+  thresholds: {low: 0.35, medium: 0.55, high: 0.75}
+  flag_threshold: 0.55          # a segment counts as "flagged" at/above this
+  zero_shot_floor: 0.45         # share of zero-shot score kept with zero corroboration
+  target_absent_penalty: 0.6
+  counter_speech_dampening: 0.6
+  corroborate_keys: [identity_attack, hate, toxicity, insult]
+  modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
+  risk_groups: [hate, harm]
+
+groups:
+  hate: Hate & identity-based bias
+  harm: Harmful & toxic speech
+  rhetoric: Rhetoric & manipulation
+  prosocial: Prosocial & positive
+
+group_defaults:
+  hate:      {corroborate: true,  dampen: true}
+  harm:      {corroborate: false, dampen: true}
+  rhetoric:  {corroborate: false, dampen: false}
+  prosocial: {corroborate: false, dampen: false}
+
+categories:
+  # ------------------------------------------------------------------ HATE
+  - id: misogyny
+    label: Misogyny
+    group: hate
+    hypotheses:
+      - "This text expresses hatred, contempt or prejudice against women."
+      - "This text claims women are inferior to men or should be controlled by men."
+    targets: [woman, women, girl, girls, she, her, wife, wives, female, females, lady, ladies, feminist, feminists, feminism, mother, mothers, daughter, daughters, sister, sisters, bitch]
+
+  - id: misandry
+    label: Misandry
+    group: hate
+    hypotheses:
+      - "This text expresses hatred, contempt or prejudice against men."
+    targets: [man, men, male, males, boy, boys, he, him, husband, husbands, father, fathers, masculinity]
+
+  - id: antisemitism
+    label: Antisemitism
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against Jewish people."
+      - "This text spreads conspiracy theories about Jews controlling the world, media or banks."
+    targets: [jew, jews, jewish, judaism, rabbi, rabbis, synagogue, holocaust, rothschild, rothschilds, globalist, globalists, yahudi, yahood]
+
+  - id: islamophobia
+    label: Islamophobia
+    group: hate
+    hypotheses:
+      - "This text expresses hatred, fear or prejudice against Muslims or Islam."
+      - "This text portrays Muslims as terrorists or as a threat."
+    targets: [muslim, muslims, islam, islamic, mosque, mosques, quran, koran, hijab, burqa, niqab, sharia, imam, jihad, jihadi, mullah, muhammad, mohammed, halal]
+
+  - id: anti_christian
+    label: Anti-Christian hatred
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against Christians or Christianity."
+    targets: [christian, christians, christianity, church, churches, jesus, christ, priest, priests, bible, pastor, catholic, catholics, isai, isaai]
+
+  - id: hinduphobia
+    label: Anti-Hindu hatred
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against Hindus or Hinduism."
+    targets: [hindu, hindus, hinduism, temple, temples, pandit, mandir, hindutva]
+
+  - id: sectarianism
+    label: Sectarianism
+    group: hate
+    hypotheses:
+      - "This text attacks a sect within a religion or calls its followers heretics or unbelievers."
+    targets: [shia, shias, shiite, sunni, sunnis, ahmadi, ahmadis, ahmadiyya, qadiani, deobandi, barelvi, wahhabi, kafir, kafirs, infidel, infidels, heretic, heretics, sect, sects]
+
+  - id: religious_hatred
+    label: Religious hatred (other / general)
+    group: hate
+    hypotheses:
+      - "This text expresses hatred against people because of their religion or lack of religion."
+    targets: [religion, religious, sikh, sikhs, buddhist, buddhists, atheist, atheists, believers, faith]
+
+  - id: racism
+    label: Racism
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against people because of their race or skin colour."
+    targets: [black, blacks, white, whites, brown, asian, asians, african, africans, race, races, racial, skin, colour, color, negro]
+
+  - id: xenophobia
+    label: Xenophobia / anti-immigrant
+    group: hate
+    hypotheses:
+      - "This text expresses hostility toward immigrants, refugees or foreigners."
+    targets: [immigrant, immigrants, migrant, migrants, refugee, refugees, foreigner, foreigners, outsider, outsiders, alien, aliens, border, borders, afghan, afghans, indian, indians, pakistani, pakistanis, chinese, mexican, mexicans, arab, arabs, bengali, bengalis]
+
+  - id: ethnic_hatred
+    label: Ethnic / tribal hatred
+    group: hate
+    hypotheses:
+      - "This text expresses hatred against an ethnic, tribal or linguistic group."
+    targets: [ethnic, ethnicity, tribe, tribes, tribal, pashtun, pashtuns, pathan, pathans, punjabi, punjabis, sindhi, sindhis, baloch, balochi, muhajir, muhajirs, kurd, kurds]
+
+  - id: homophobia
+    label: Homophobia
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against gay, lesbian or bisexual people."
+    targets: [gay, gays, lesbian, lesbians, bisexual, homosexual, homosexuals, homosexuality, queer, lgbt, lgbtq, faggot]
+
+  - id: transphobia
+    label: Transphobia
+    group: hate
+    hypotheses:
+      - "This text expresses hatred or prejudice against transgender people."
+    targets: [trans, transgender, transgenders, transsexual, non-binary, nonbinary, hijra, hijras, khawaja sira, khwaja sira, gender]
+
+  - id: ableism
+    label: Ableism
+    group: hate
+    hypotheses:
+      - "This text mocks or expresses prejudice against disabled or mentally ill people."
+    targets: [disabled, disability, disabilities, autistic, autism, blind, deaf, dumb, wheelchair, crippled, cripple, retard, retarded, mentally, insane, handicapped]
+
+  - id: ageism
+    label: Ageism
+    group: hate
+    hypotheses:
+      - "This text expresses prejudice against people because of their age."
+    targets: [old, elderly, aged, boomer, boomers, senior, seniors, young, youngsters, kids, teenager, teenagers, millennials, zoomers]
+
+  - id: casteism
+    label: Casteism
+    group: hate
+    hypotheses:
+      - "This text expresses prejudice against people because of their caste."
+    targets: [caste, castes, dalit, dalits, brahmin, brahmins, untouchable, untouchables, biradari]
+
+  - id: classism
+    label: Classism
+    group: hate
+    hypotheses:
+      - "This text looks down on people for being poor or working class."
+    targets: [poor, poverty, slum, slums, servant, servants, maid, maids, labourer, labourers, laborer, laborers, beggar, beggars, peasant, peasants, working class]
+
+  - id: body_shaming
+    label: Body shaming
+    group: hate
+    corroborate: false
+    hypotheses:
+      - "This text mocks someone's body, weight or physical appearance."
+    targets: [fat, ugly, skinny, weight, body, bodies, looks, face, short, bald, obese]
+
+  # ------------------------------------------------------------------ HARM
+  - id: dehumanization
+    label: Dehumanization
+    group: harm
+    corroborate: true
+    hypotheses:
+      - "This text compares people to animals, vermin, insects, disease or filth."
+      - "This text describes a group of people as less than human."
+
+  - id: incitement
+    label: Incitement to violence
+    group: harm
+    source: blend
+    signal: threat
+    signal_weight: 0.35
+    hypotheses:
+      - "This text encourages or calls for violence against people."
+
+  - id: threat
+    label: Threats
+    group: harm
+    source: blend
+    signal: threat
+    signal_weight: 0.6
+    hypotheses:
+      - "This text threatens to hurt or kill someone."
+
+  - id: harassment
+    label: Harassment / bullying
+    group: harm
+    source: blend
+    signal: insult
+    signal_weight: 0.5
+    hypotheses:
+      - "This text insults, bullies or harasses a person."
+
+  - id: extremism
+    label: Extremism / terror glorification
+    group: harm
+    hypotheses:
+      - "This text promotes extremist ideology or glorifies terrorism."
+
+  - id: self_harm_encouragement
+    label: Encouraging self-harm
+    group: harm
+    hypotheses:
+      - "This text encourages someone to hurt or kill themselves."
+
+  - id: identity_attack
+    label: Identity attack (general)
+    group: harm
+    source: signal
+    signal: identity_attack
+
+  - id: severe_toxicity
+    label: Severe toxicity
+    group: harm
+    source: signal
+    signal: severe_toxicity
+
+  - id: profanity
+    label: Profanity / obscenity
+    group: harm
+    source: signal
+    signal: obscene
+
+  - id: sexual_content
+    label: Sexually explicit language
+    group: harm
+    source: signal
+    signal: sexual_explicit
+
+  # -------------------------------------------------------------- RHETORIC
+  - id: stereotyping
+    label: Stereotyping / generalisation
+    group: rhetoric
+    hypotheses:
+      - "This text makes a sweeping negative generalization about an entire group of people."
+
+  - id: conspiracy
+    label: Conspiracy theory
+    group: rhetoric
+    hypotheses:
+      - "This text promotes a conspiracy theory."
+
+  - id: fear_mongering
+    label: Fear-mongering
+    group: rhetoric
+    hypotheses:
+      - "This text tries to make the audience afraid of a group of people or an exaggerated threat."
+
+  - id: polarization
+    label: Us-vs-them polarisation
+    group: rhetoric
+    hypotheses:
+      - "This text divides people into 'us' versus 'them' and turns them against each other."
+
+  - id: propaganda
+    label: Propaganda / loaded language
+    group: rhetoric
+    hypotheses:
+      - "This text uses propaganda or emotionally loaded language to push an agenda."
+
+  - id: manipulation
+    label: Manipulation / gaslighting
+    group: rhetoric
+    hypotheses:
+      - "This text tries to manipulate, guilt-trip or gaslight the listener."
+
+  - id: condescension
+    label: Condescension
+    group: rhetoric
+    hypotheses:
+      - "This text is condescending or patronizing."
+
+  - id: aggression
+    label: Verbal aggression
+    group: rhetoric
+    source: blend
+    signal: toxicity
+    signal_weight: 0.3
+    hypotheses:
+      - "This text is aggressive or hostile in tone."
+
+  - id: sarcasm
+    label: Sarcasm / irony
+    group: rhetoric
+    source: blend
+    signal: irony
+    signal_weight: 0.5
+    hypotheses:
+      - "This text is sarcastic or ironic."
+
+  - id: unsupported_claims
+    label: Unsupported claims
+    group: rhetoric
+    hypotheses:
+      - "This text states strong factual claims without giving any evidence."
+
+  - id: political_charge
+    label: Politically charged
+    group: rhetoric
+    hypotheses:
+      - "This text contains politically charged statements."
+
+  # ------------------------------------------------------------- PROSOCIAL
+  - id: counter_speech
+    label: Counter-speech (condemns hate)
+    group: prosocial
+    hypotheses:
+      - "This text condemns hatred, racism, bigotry or discrimination."
+
+  - id: empathy
+    label: Empathy / compassion
+    group: prosocial
+    hypotheses:
+      - "This text expresses empathy or compassion for others."
+
+  - id: respect
+    label: Respect / inclusiveness
+    group: prosocial
+    hypotheses:
+      - "This text is respectful and inclusive toward different groups of people."
+
+  - id: hope
+    label: Hope / encouragement
+    group: prosocial
+    hypotheses:
+      - "This text is hopeful, motivating or encouraging."
+
+  - id: constructive
+    label: Constructive criticism
+    group: prosocial
+    hypotheses:
+      - "This text offers constructive criticism or practical solutions."
