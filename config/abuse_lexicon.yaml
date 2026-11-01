@@ -42,6 +42,7 @@ terms:
   - {pattern: "(u|oo)ll(u|oo) (ka|ke|di|da) p(a|u)tt?h(a|e)", severity: low}
   - {pattern: "sala|saala|saali", severity: low}                     # also "brother-in-law"
   - {pattern: "b(e|ay)sh(a|e)r(a|aa)m", severity: low}
+  - {pattern: "l(a|aa)n(a|aa)?t(i|ee)", severity: medium}             # laanati = cursed one
 
   # ------------------------------------------------------------ Urdu script
   - {pattern: "بہن ?چود|بہنچود|بھین ?چود", severity: high}
@@ -65,18 +66,28 @@ terms:
   - {pattern: "الو (کا|کے) پٹھ(ا|ے)", severity: low}
   - {pattern: "کتا|کتی|کتے", severity: low}
   - {pattern: "بے ?شرم", severity: low}
+  - {pattern: "لعنتی", severity: medium}
 
   # -------------------------------------------------------- Hindi (Devanagari)
-  - {pattern: "बहन ?चोद|बहनचोद|भेनचोद", severity: high}
+  # Whisper often writes Pakistani Urdu in Devanagari when it guesses "Hindi", and misspells
+  # gaalis, so common mis-hearings are listed too.
+  - {pattern: "बहन ?चोद|बहनचोद|भेनचोद|भैनचोद|भेंचोद|बैनचोद|पेनचो", severity: high}
   - {pattern: "मादर ?चोद|मादरचोद", severity: high}
-  - {pattern: "चूतिया|चुतिया", severity: high}
+  - {pattern: "चूतिया|चुतिया|चूतिये|चुतिये|चुटिये|चूतिए|चुतिए|चुटिया", severity: high}
   - {pattern: "भोसड़ी\\w*|भोसडी\\w*", severity: high}
   - {pattern: "गांडू|गाँडू", severity: high}
   - {pattern: "रंडी", severity: high}
-  - {pattern: "भड़वा|भडवा", severity: high}
-  - {pattern: "हरामज़ादा|हरामजादा|हरामज़ादी|हरामजादी", severity: medium}
+  - {pattern: "भड़वा|भडवा|भड़वे|भडवे", severity: high}
+  - {pattern: "गश्ती(?! (पार्टी|दस्ता))", severity: high}
+  - {pattern: "हरामज़ादा|हरामजादा|हरामज़ादी|हरामजादी|हरामज़ादे|हरामजादे", severity: medium}
+  - {pattern: "बेगैरत|बेग़ैरत|बेगेरत", severity: medium}
+  - {pattern: "कंजर|कंजरी", severity: medium}
+  - {pattern: "दल्ला|दल्ले", severity: medium}
   - {pattern: "हरामी|हरामखोर", severity: medium}
   - {pattern: "कमीना|कमीने|कमीनी", severity: medium}
   - {pattern: "कुत्ते (का|की) (बच्चा|औलाद)", severity: medium}
   - {pattern: "कुत्ता|कुत्ती", severity: low}
   - {pattern: "साला|साली", severity: low}
+  - {pattern: "बेशर्म|बेशरम|बेशचरम|बेशर्मों", severity: low}
+  - {pattern: "लानती|लान्ती", severity: medium}
+  - {pattern: "लानत", severity: low}

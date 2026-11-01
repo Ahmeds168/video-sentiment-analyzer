@@ -82,9 +82,22 @@ def attach_original(analysis: list[Segment], original: list[Segment]) -> None:
         seg.original_text = " ".join(parts) or None
 
 
+LANGUAGES = {"ur": "Urdu", "hi": "Hindi", "pa": "Punjabi", "sd": "Sindhi", "ps": "Pashto", "en": "English",
+             "ar": "Arabic", "fa": "Persian", "bn": "Bengali"}
+
+
+def resolve_model_size(size: str, device: str) -> str:
+    """'auto' = large-v3 on a GPU (far better Urdu/Hindi transcription and translation),
+    small on CPU (large-v3 would be ~10x slower there)."""
+    if size != "auto":
+        return size
+    return "large-v3" if device == "cuda" else "small"
+
+
 class Transcriber:
-    def __init__(self, model_size: str = "small", device: str = "cpu", beam_size: int = 5):
-        self.model_size = model_size
+    def __init__(self, model_size: str = "auto", device: str = "cpu", beam_size: int = 5):
+        self.requested = model_size
+        self.model_size = resolve_model_size(model_size, device)
         self.device = device
         self.beam_size = beam_size
         self._model = None
@@ -110,6 +123,7 @@ class Transcriber:
                 raise
             print(f"Whisper GPU failed ({exc}); retrying on CPU - this is much slower", flush=True)
             self.device, self._model = "cpu", None
+            self.model_size = resolve_model_size(self.requested, "cpu")
             return self._run_once(audio, task, language, progress)
 
     def _run_once(self, audio, task: str, language: str | None = None, progress=None):
@@ -129,8 +143,10 @@ class Transcriber:
               f"({duration / max(took, 0.1):.1f}x real time)", flush=True)
         return [s for s in segs if s.text], info
 
-    def transcribe(self, wav_path: str, translate: bool = True, progress=None) -> dict:
-        """progress(fraction, stage) is called while decoding, if given."""
+    def transcribe(self, wav_path: str, translate: bool = True, progress=None, language: str | None = None) -> dict:
+        """progress(fraction, stage) is called while decoding, if given.
+        language: Whisper code ('ur', 'hi', ...) to skip auto-detection - Pakistani Urdu is often
+        detected as Hindi and then written in Devanagari."""
         # Hand Whisper the decoded 16 kHz samples instead of a file path, so it never uses
         # its own PyAV-based decoder (whose API changed in PyAV 14 and breaks on Colab).
         from .media import SAMPLE_RATE, load_wav
@@ -141,8 +157,9 @@ class Transcriber:
         report = progress or (lambda f, stage: None)
         two_pass = translate   # we only know the language after the first pass; assume two passes
         first_share = 0.5 if two_pass else 1.0
-        original, info = self._run(audio, "transcribe",
+        original, info = self._run(audio, "transcribe", language=language or None,
                                    progress=lambda f: report(f * first_share, "Transcribing speech (Whisper)"))
+        chosen = language
         language = info.language
         translated = False
         analysis = original
@@ -155,6 +172,8 @@ class Transcriber:
         return {
             "language": language,
             "language_probability": round(float(info.language_probability), 3),
+            "language_source": "chosen" if chosen else "detected",
+            "whisper_model": self.model_size,
             "translated": translated,
             "segments": analysis,        # raw Whisper segments (merged after diarization)
             "original_segments": original if translated else None,

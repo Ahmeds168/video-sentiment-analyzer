@@ -42,8 +42,8 @@ def test_masks_terms_and_normalises_urdu_letter_forms():
 
 def test_gaali_lost_in_translation_is_still_flagged(media):  # noqa: F811
     class Tr(FakeTranscriber):
-        def transcribe(self, wav, translate=True, progress=None):
-            r = super().transcribe(wav, translate, progress)
+        def transcribe(self, wav, translate=True, progress=None, language=None):
+            r = super().transcribe(wav, translate, progress, language)
             r["original_segments"][0].text = "تم سب حرامی ہو اور کمینے بھی"   # what was actually said
             r["segments"][0].text = "you are all bad people and also mean"    # softened translation
             return r

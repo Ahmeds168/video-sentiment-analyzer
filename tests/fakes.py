@@ -56,7 +56,8 @@ class FakeTranscriber:
     def __init__(self, texts=(HATEFUL, NEUTRAL)):
         self.texts = texts
 
-    def transcribe(self, wav, translate=True, progress=None):
+    def transcribe(self, wav, translate=True, progress=None, language=None):
+        self.language = language
         segs = [Segment(i, i * 4.0, i * 4.0 + 3.5, t, words=words_for(t, i * 4.0, i * 4.0 + 3.5))
                 for i, t in enumerate(self.texts)]
         orig = [Segment(i, x.start, x.end, f"[ur] {x.text}") for i, x in enumerate(segs)]

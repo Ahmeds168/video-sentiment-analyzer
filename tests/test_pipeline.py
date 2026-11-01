@@ -163,3 +163,29 @@ def test_transcriber_feeds_samples_not_paths(tmp_path):
     out = t.transcribe(str(wav), translate=True)
     assert seen == [(np.ndarray, "transcribe"), (np.ndarray, "translate")]
     assert out["translated"] and out["language"] == "es"
+
+
+def test_whisper_auto_size_and_language_choice(media):
+    from app.pipeline.transcribe import resolve_model_size
+    assert resolve_model_size("auto", "cuda") == "large-v3" and resolve_model_size("auto", "cpu") == "small"
+    assert resolve_model_size("medium", "cuda") == "medium"
+    tr = FakeTranscriber()
+    a = VideoAnalyzer(Settings(device="cpu"), TAX, text=FakeText(), audio=FakeAudio(), visual=FakeVisual(),
+                      transcriber=tr)
+    a.analyze(media, language="ur")
+    assert tr.language == "ur"
+    a.analyze(media)
+    assert tr.language is None
+
+
+def test_api_rejects_unknown_language(tmp_path, monkeypatch, media):
+    from fastapi.testclient import TestClient
+    from app import config
+    from app.main import create_app
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "d"))
+    config.get_settings.cache_clear()
+    c = TestClient(create_app(lambda: None))
+    with open(media, "rb") as f:
+        r = c.post("/api/analyze", files={"file": ("c.mp4", f, "video/mp4")}, data={"language": "xx"})
+    assert r.status_code == 400
+    config.get_settings.cache_clear()

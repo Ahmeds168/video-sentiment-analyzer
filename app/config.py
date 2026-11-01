@@ -98,7 +98,8 @@ class Settings:
     diarization_threshold: float = field(default_factory=lambda: float(_env("DIARIZATION_THRESHOLD", "0.65")))
 
     # --- models ------------------------------------------------------------
-    whisper_model: str = field(default_factory=lambda: _env("WHISPER_MODEL", "small"))
+    whisper_model: str = field(default_factory=lambda: _env("WHISPER_MODEL", "auto"))   # auto = large-v3 on GPU, small on CPU
+    language: str = field(default_factory=lambda: _env("LANGUAGE", "auto"))             # auto or a Whisper code, e.g. ur
     sentiment_model: str = field(default_factory=lambda: _env("SENTIMENT_MODEL", "cardiffnlp/twitter-roberta-base-sentiment-latest"))
     emotion_model: str = field(default_factory=lambda: _env("EMOTION_MODEL", "SamLowe/roberta-base-go_emotions"))
     irony_model: str = field(default_factory=lambda: _env("IRONY_MODEL", "cardiffnlp/twitter-roberta-base-irony"))
@@ -130,7 +131,7 @@ class Settings:
     def model_names(self) -> dict[str, str]:
         voice = self.enable_audio and self.enable_voice_emotion
         return {
-            "transcription": f"faster-whisper/{self.whisper_model}",
+            "transcription": f"faster-whisper/{self.whisper_model}" + (" (large-v3 on GPU, small on CPU)" if self.whisper_model == "auto" else ""),
             "sentiment": self.sentiment_model,
             "emotion_text": self.emotion_model,
             "irony": self.irony_model if self.enable_irony_model else "off",

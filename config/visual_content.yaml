@@ -10,8 +10,10 @@
 # Edit prompts freely; more specific prompts work better than single words.
 # ---------------------------------------------------------------------------
 
-interval_seconds: 2
+interval_seconds: 1
 max_frames: 900          # long videos: the interval grows so at most this many frames are checked
+min_consecutive: 2       # a category must hold on 2 neighbouring frames: one-frame spikes are
+                         # usually look-alikes (a microphone or phone read as a gun)
 floor: 0.15
 full_at: 0.6
 merge_gap_seconds: 3     # flagged frames closer than this form one time range
@@ -86,4 +88,10 @@ neutral_prompts:
   - "a photo of a kitchen knife on a table with vegetables"
   - "a photo of a red cloth or red paint"
   - "a dark or blank screen"
+  - "a photo of a person holding a microphone"
+  - "a photo of a person holding a mobile phone"
+  - "a photo of a person holding a pen or a remote control"
+  - "a photo of a person pointing a finger while talking"
+  - "a photo of a person wearing a sleeveless top or swimwear in an ordinary setting"
+  - "a photo of a television talk show with several guests"
   - "a cartoon or animation"

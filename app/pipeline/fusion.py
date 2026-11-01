@@ -573,8 +573,8 @@ def _profile(segments: list[dict], categories: list[Category], groups: dict[str,
         },
         "signals": signals_overall,
         "categories": cats,
-        "flags": [{"id": c["id"], "label": c["label"], "severity": c["severity"], "peak": c["peak"],
-                   "flagged_segments": c["flagged_segments"]} for c in flags],
+        "flags": [{"id": c["id"], "label": c["label"], "group": c["group"], "severity": c["severity"],
+                   "peak": c["peak"], "flagged_segments": c["flagged_segments"]} for c in flags],
         "delivery": aggregate_delivery(segments),
         "face": aggregate_face(segments),
         "tone_mismatch_mean": _r(sum(mismatches) / len(mismatches)) if mismatches else None,
@@ -636,7 +636,7 @@ def build_report(meta: dict, segments: list[dict], categories: list[Category],
                  groups: dict[str, str], s: ScoringSettings,
                  visual: dict | None = None, visual_cfg: dict | None = None) -> dict:
     vcats = aggregate_visual(visual, visual_cfg, s)
-    vflags = [{"id": c["id"], "label": c["label"], "severity": c["severity"], "peak": c["peak"],
+    vflags = [{"id": c["id"], "label": c["label"], "group": "visual", "severity": c["severity"], "peak": c["peak"],
                "flagged_segments": c["flagged_segments"]} for c in vcats if c["peak"] >= s.medium]
     vpeak = max((c["peak"] for c in vcats), default=0.0)
     vprev = max((c["prevalence"] for c in vcats), default=0.0)
@@ -711,9 +711,11 @@ def summarize(report: dict, s: ScoringSettings) -> str:
 
     if o["flags"]:
         top = o["flags"][:4]
+        def unit(f):
+            n, word = f["flagged_segments"], "time range" if f.get("group") == "visual" else "flagged segment"
+            return f"{n} {word}{'s' if n != 1 else ''}"
         parts.append("Main concerns: " + "; ".join(
-            f"{f['label']} ({f['severity']}, peak {f['peak']:.2f}, {f['flagged_segments']} flagged segment"
-            f"{'s' if f['flagged_segments'] != 1 else ''})" for f in top) + ".")
+            f"{f['label']} ({f['severity']}, peak {f['peak']:.2f}, {unit(f)})" for f in top) + ".")
         first = next((c for c in o["categories"] if c["id"] == top[0]["id"]), None)
         if first and first["evidence"] and first["evidence"][0].get("text"):
             ev = first["evidence"][0]
@@ -794,6 +796,19 @@ def frame_category_scores(probs: dict[str, float], vcfg: dict) -> dict[str, floa
     return out
 
 
+def _persistent(raw: list[tuple[float, float]], k: int, interval: float) -> list[tuple[float, float]]:
+    """With k >= 2 a frame keeps its score only as far as a neighbouring frame (within ~1.5
+    sampling steps) supports it: isolated one-frame spikes are dropped, steady scenes kept."""
+    if k < 2 or len(raw) < 2:
+        return raw
+    out = []
+    for i, (t, v) in enumerate(raw):
+        neigh = [raw[j][1] for j in (i - 1, i + 1)
+                 if 0 <= j < len(raw) and abs(raw[j][0] - t) <= 1.5 * interval + 1e-6]
+        out.append((t, min(v, max(neigh)) if neigh else 0.0))
+    return out
+
+
 def _intervals(times: list[float], interval: float, gap: float) -> list[tuple[float, float]]:
     spans: list[list[float]] = []
     for t in sorted(times):
@@ -811,10 +826,12 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
     frames, interval = visual["frames"], float(visual.get("interval", 2.0))
     thumbs = visual.get("thumbs") or {}
     gap = float(vcfg.get("merge_gap_seconds", 3)) + 1e-6
+    persist = int(vcfg.get("min_consecutive", 1))
     out = []
     for c in vcfg.get("categories", []):
         cid = c["id"]
-        scored = [(f["t"], float(f["scores"].get(cid, 0.0))) for f in frames]
+        raw = [(f["t"], float(f["scores"].get(cid, 0.0))) for f in frames]
+        scored = _persistent(raw, persist, interval)
         peak = max((v for _, v in scored), default=0.0)
         flagged_t = [t for t, v in scored if v >= s.flag_threshold]
         spans = _intervals(flagged_t, interval, gap)

@@ -19,6 +19,7 @@ class Job:
     filename: str
     mode: str
     num_speakers: int | None = None
+    language: str | None = None
     status: str = "queued"          # queued | running | done | error
     progress: float = 0.0
     stage: str = "Waiting in queue"
@@ -54,8 +55,10 @@ class JobManager:
                 self._analyzer = self._factory()
             return self._analyzer
 
-    def submit(self, path: Path, filename: str, mode: str, num_speakers: int | None = None) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode, num_speakers=num_speakers)
+    def submit(self, path: Path, filename: str, mode: str, num_speakers: int | None = None,
+               language: str | None = None) -> Job:
+        job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode, num_speakers=num_speakers,
+                  language=language)
         with self._lock:
             self._jobs[job.id] = job
         self._pool.submit(self._run, job)
@@ -91,7 +94,8 @@ class JobManager:
         try:
             with self.model_lock:
                 result = self.analyzer.analyze(job.path, mode=job.mode, filename=job.filename,
-                                               progress=progress, num_speakers=job.num_speakers)
+                                               progress=progress, num_speakers=job.num_speakers,
+                                               language=job.language)
             result["meta"]["job_id"] = job.id
             result["meta"]["stored_path"] = str(job.path)
             (self.s.results_dir / f"{job.id}.json").write_text(json.dumps(result), encoding="utf-8")

@@ -175,7 +175,8 @@ class VideoAnalyzer:
 
     # ------------------------------------------------------------ full video
     def analyze(self, path: str | Path, mode: str | None = None, filename: str | None = None,
-                progress: Progress | None = None, num_speakers: int | None = None) -> dict:
+                progress: Progress | None = None, num_speakers: int | None = None,
+                language: str | None = None) -> dict:
         mode = mode if mode in ("fast", "thorough") else self.s.mode
         p = progress or (lambda *_: None)
         t0 = time.time()
@@ -190,8 +191,11 @@ class VideoAnalyzer:
             with tempfile.TemporaryDirectory() as tmp:
                 wav = extract_audio(path, Path(tmp) / "audio.wav")
                 p(0.06, "Transcribing speech (Whisper)")
+                lang = language or (None if self.s.language in ("", "auto") else self.s.language)
+                if lang == "auto":
+                    lang = None
                 tr = self.transcriber.transcribe(
-                    str(wav), translate=self.s.translate,
+                    str(wav), translate=self.s.translate, language=lang,
                     progress=lambda f, stage: p(0.06 + 0.17 * f, f"{stage} · {round(f * 100)}%"))
                 need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
                 audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
@@ -205,6 +209,8 @@ class VideoAnalyzer:
             "duration": round(info["duration"], 2),
             "language": tr["language"],
             "language_probability": tr["language_probability"],
+            "language_source": tr.get("language_source", "detected"),
+            "whisper_model": tr.get("whisper_model"),
             "translated": tr["translated"],
             "mode": mode,
             "device": self.device,

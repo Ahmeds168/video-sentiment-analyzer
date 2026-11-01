@@ -50,9 +50,11 @@ def test_intervals_evidence_and_risk():
     assert len(w["evidence"]) == 1 and w["evidence"][0]["thumbnail"].startswith("data:image/jpeg")
     assert cats["violence"]["severity"] == "none" and cats["violence"]["evidence"] == []
 
+    assert cats["blood_gore"]["severity"] == "none"          # a single-frame spike is ignored
     rep = fusion.build_report({"duration": 60}, [], TAX.categories, TAX.groups, S, visual=vis, visual_cfg=VCFG)
     o = rep["overall"]
-    assert o["risk_score"] >= 75 and {f["id"] for f in o["flags"]} == {"weapons", "blood_gore"}
+    assert o["risk_score"] >= 75 and {f["id"] for f in o["flags"]} == {"weapons"}
+    assert "1 time range" in o["summary"] or "Weapons (high) at 00:11" in o["summary"]
     assert "only the visual content was analysed" in o["summary"] and "Weapons (high) at 00:11" in o["summary"]
 
 
@@ -68,7 +70,7 @@ def test_thumbnails_are_small_and_blurred():
 
 
 def test_speech_video_includes_visual_content(media):  # noqa: F811
-    vc = FakeVisualContent(config=VCFG, hot={"violence": [(2, 4)]})
+    vc = FakeVisualContent(config=VCFG, hot={"violence": [(2, 8)]})
     a = VideoAnalyzer(Settings(device="cpu"), TAX, text=FakeText(), audio=FakeAudio(), visual=FakeVisual(),
                       transcriber=FakeTranscriber(), diarizer=FakeDiarizer(), visual_content=vc)
     stages = []
@@ -93,7 +95,7 @@ def silent_video(tmp_path):
 
 
 def test_silent_video_is_checked_visually(silent_video):
-    vc = FakeVisualContent(config=VCFG, hot={"nudity": [(4, 6)]})
+    vc = FakeVisualContent(config=VCFG, hot={"nudity": [(3, 8)]})
     a = VideoAnalyzer(Settings(device="cpu"), TAX, text=FakeText(), audio=FakeAudio(), visual=FakeVisual(),
                       transcriber=FakeTranscriber(), diarizer=FakeDiarizer(), visual_content=vc)
     r = a.analyze(silent_video)
@@ -112,3 +114,19 @@ def test_commercial_profile_keeps_visual_check():
     s = Settings(license_profile="commercial", device="cpu")
     assert s.model_names()["visual_content"] != "off"
     assert all(c["commercial"] for c in s.credits())
+
+
+def test_persistence_drops_isolated_spikes_but_keeps_steady_scenes():
+    frames = [{"t": float(t), "scores": {"weapons": v}} for t, v in
+              enumerate([0, 0.9, 0, 0, 0.8, 0.85, 0.9, 0, 0, 0.95])]          # spikes at 1 and 9, scene 4-6
+    cats = {c["id"]: c for c in fusion.aggregate_visual({"interval": 1.0, "frames": frames}, VCFG, S)}
+    w = cats["weapons"]
+    assert [i["start"] for i in w["intervals"]] == [4.0] and w["peak"] == pytest.approx(0.85)
+    loose = dict(VCFG, min_consecutive=1, merge_gap_seconds=1)
+    w1 = {c["id"]: c for c in fusion.aggregate_visual({"interval": 1.0, "frames": frames}, loose, S)}["weapons"]
+    assert len(w1["intervals"]) == 3
+
+
+def test_neutral_prompts_cover_common_look_alikes():
+    neutral = " ".join(VCFG["neutral_prompts"])
+    assert "microphone" in neutral and "mobile phone" in neutral and VCFG["interval_seconds"] == 1

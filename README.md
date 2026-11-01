@@ -46,11 +46,13 @@ video ──ffmpeg──► 16 kHz audio ──Whisper──► timed transcript
 
 ## Visually disturbing content
 
-Every 2 seconds a frame is checked by CLIP (`openai/clip-vit-base-patch32`, MIT)
+Every second a frame is checked by CLIP (`openai/clip-vit-base-patch32`, MIT)
 against descriptions of **violence/fighting, blood/gore, weapons, dead bodies,
 nudity/sexual imagery, self-harm imagery, explosions/destruction and
 accidents**, plus neutral scenes (people talking, studios, streets, kitchen
 knives, red paint…) that soak up probability so ordinary frames stay low.
+A category must hold on **two neighbouring frames** — single-frame spikes are
+usually look-alikes (a microphone or phone read as a gun) and are ignored.
 Flagged moments become time ranges you can jump to, appear in a **Visual
 content** section, count in the risk score, and show only **heavily blurred
 thumbnails** — clear frames are never stored in the report. Silent videos with
@@ -90,7 +92,10 @@ by speaker.
   without it and the report says why.
 
 **Non-English speech (e.g. Urdu, Sindhi, Arabic)** is transcribed in the original
-language *and* translated to English by Whisper. The English-trained
+language *and* translated to English by Whisper. Pakistani Urdu is often
+detected as Hindi (and written in Devanagari), so the upload page has a
+**Language** picker; on a GPU Whisper `large-v3` is used for far better
+transcription and translation. The English-trained
 classifiers analyse the translation; the dashboard shows both.
 
 ## The categories
@@ -259,7 +264,8 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 |---|---|---|
 | `VSA_DEVICE` | `auto` | `cpu`, `cuda` or auto-detect |
 | `VSA_MODE` | `thorough` | default mode |
-| `VSA_WHISPER_MODEL` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3` (bigger = more accurate) |
+| `VSA_WHISPER_MODEL` | `auto` | `auto` = `large-v3` on a GPU (much better Urdu/Hindi), `small` on CPU; or any size |
+| `VSA_LANGUAGE` | `auto` | speech language code (`ur`, `hi`, `pa`, `sd`, `ps`, `en`…); also a picker on the upload page |
 | `VSA_ZERO_SHOT_MODEL` | `MoritzLaurer/deberta-v3-base-zeroshot-v2.0` | use `…-large-zeroshot-v2.0` for higher accuracy on GPU |
 | `VSA_TRANSLATE` | `1` | translate non-English speech to English before analysis |
 | `VSA_ENABLE_AUDIO` / `VSA_ENABLE_VISUAL` | `1` | turn voice / face analysis off |

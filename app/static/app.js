@@ -33,7 +33,7 @@ function fail(msg) { show("#error"); $("#error").innerHTML = `<strong>Analysis f
 $("#go").addEventListener("click", () => {
   if (!file) return;
   show("#progress"); setProgress(0, "Uploading…");
-  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value);
+  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value); fd.append("language", $("#lang").value);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/analyze");
   xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(0.05 * e.loaded / e.total, `Uploading… ${pct(e.loaded / e.total)}`);
@@ -90,7 +90,8 @@ function render(r, keep = false) {
   } else player.closest(".media-card").hidden = true;
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
-    m.language && `<span>Language: ${esc(m.language)}${m.translated ? " → English" : ""}</span>`,
+    m.language && `<span>Language: ${esc(m.language)}${m.language_source === "chosen" ? " (chosen)" : ""}${m.translated ? " → English" : ""}</span>`,
+    m.whisper_model && `<span>Whisper: ${esc(m.whisper_model)}</span>`,
     `<span>Mode: ${esc(m.mode)}</span>`,
     (o.speakers || []).length && `<span>Speakers: ${o.speakers.length}</span>`, m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
     m.modalities && `<span>Modalities: ${Object.entries(m.modalities).filter(([, v]) => v).map(([k]) => k).join(", ")}</span>`];
