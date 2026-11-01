@@ -25,6 +25,12 @@ def resolve_device(pref: str) -> str:
     try:
         import torch
 
+        # Belt and braces if torch was imported before PYTORCH_JIT was set (see app/__init__.py)
+        for switch in ("_jit_override_can_fuse_on_gpu", "_jit_set_texpr_fuser_enabled"):
+            try:
+                getattr(torch._C, switch)(False)
+            except Exception:
+                pass
         return "cuda" if torch.cuda.is_available() else "cpu"
     except Exception:
         return "cpu"
