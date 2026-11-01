@@ -107,7 +107,8 @@ video.audio-only { height: 54px; background: transparent; }
 .cat .fill { height: 100%; border-radius: 99px; background: var(--none); }
 .fill.low { background: var(--low); } .fill.medium { background: var(--medium); } .fill.high { background: var(--high); }
 .prosocial .fill:not(.none) { background: var(--good); }
-.context .fill:not(.none) { background: var(--accent); }
+.context .fill:not(.none), .institutions .fill:not(.none) { background: var(--accent); }
+.tag.info { background: var(--accent); color: var(--accent-ink); }
 .att-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .att-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border); }

@@ -2,7 +2,7 @@
 
 Upload a video of someone speaking. Spectra transcribes the speech, then reads
 **the words, the voice and the face** with ten machine-learning models,
-**separates the speakers**, and scores **44 categories** for every sentence — from misogyny, antisemitism and
+**separates the speakers**, and scores **52 categories** for every sentence — from misogyny, antisemitism and
 Islamophobia to sarcasm, propaganda, threats and empathy — plus 28 emotions,
 vocal delivery and facial expression. Every flag links to the exact moment in
 the video that triggered it.
@@ -69,19 +69,28 @@ by speaker.
 language *and* translated to English by Whisper. The English-trained
 classifiers analyse the translation; the dashboard shows both.
 
-## The 44 categories
+## The 52 categories
 
 * **Hate & identity bias (18):** misogyny, misandry, antisemitism, Islamophobia,
   anti-Christian, anti-Hindu, sectarianism, other religious hatred, racism,
   xenophobia, ethnic/tribal hatred, homophobia, transphobia, ableism, ageism,
   casteism, classism, body shaming
-* **Harmful speech (10):** dehumanisation, incitement to violence, threats,
+* **Harmful speech (12):** dehumanisation, incitement to violence, threats, calls for violence against the state, violent separatism,
   harassment, extremism, encouraging self-harm, identity attack, severe
   toxicity, profanity, sexually explicit language
 * **Rhetoric & manipulation (11):** stereotyping, conspiracy theory,
   fear-mongering, us-vs-them polarisation, propaganda, manipulation/gaslighting,
   condescension, verbal aggression, sarcasm, unsupported claims, politically charged
 * **Prosocial (5):** counter-speech, empathy, respect/inclusiveness, hope, constructive criticism
+* **Criticism of institutions (5, informational — never counted as risk):**
+  the government/politicians, the military/security agencies, the
+  courts/judiciary, the state/country itself, religious authorities
+* **Speech context (1):** quoting or describing others' views
+
+Calls for violence, rebellion or attacks against the state, and calls to break
+up the country by force, are in **Harmful speech** (now 12) and do count as risk.
+Criticising institutions is normal political speech, so the two are kept apart:
+the report shows *who* is criticised without treating dissent as a threat.
 
 Together with 3 sentiment scores, 28 text emotions, 7 toxicity signals, hate,
 irony, 4 vocal emotions, 7 facial expressions, 7 prosody features, fused
@@ -212,7 +221,7 @@ python cli.py --text "Women shouldn't be allowed to vote."
 ### Speed
 
 On a laptop CPU a 5-minute video takes roughly 3–6 minutes in thorough mode
-(the zero-shot step is the heaviest: ~44 hypotheses × every segment). An NVIDIA
+(the zero-shot step is the heaviest: ~50 hypotheses × every segment). An NVIDIA
 GPU makes it 5–10× faster. **Fast mode** runs the fine-grained checks only on
 segments that the cheap models flag as negative, toxic or mentioning a group.
 

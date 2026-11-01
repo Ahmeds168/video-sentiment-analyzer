@@ -114,7 +114,7 @@ function render(r, keep = false) {
 function renderGroups(cats) {
   const groups = {};
   cats.forEach((c) => (groups[c.group] ||= { label: c.group_label, items: [] }).items.push(c));
-  const order = ["hate", "harm", "rhetoric", "prosocial", "context"];
+  const order = ["hate", "harm", "rhetoric", "institutions", "prosocial", "context"];
   const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
   $("#groups").innerHTML = keys.map((g) => {
     const items = groups[g].items.sort((a, b) => b.peak - a.peak);
@@ -199,10 +199,12 @@ function renderTranscript(segs) {
   const multi = (report.overall.speakers || []).length > 1;
   const th = { low: 0.35, medium: 0.55, high: 0.75 };
   const lvl = (v) => (v >= th.high ? "high" : v >= th.medium ? "medium" : "low");
-  const labels = Object.fromEntries(report.overall.categories.filter((c) => !["prosocial", "context"].includes(c.group)).map((c) => [c.id, c.label]));
+  const cats = report.overall.categories;
+  const labels = Object.fromEntries(cats.filter((c) => !["prosocial", "context"].includes(c.group)).map((c) => [c.id, c.label]));
+  const info = new Set(cats.filter((c) => c.group === "institutions").map((c) => c.id));
   $("#transcript").innerHTML = segs.map((s) => {
     const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
-      .map(([k, v]) => `<span class="tag ${lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
+      .map(([k, v]) => `<span class="tag ${info.has(k) ? "info" : lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
     const cls = s.valence <= -0.4 ? "neg" : s.valence >= 0.4 ? "pos" : "";
     const chosen = s.attribution_source === "reviewer" ? s.attribution : "auto";
     const att = s.attribution ? `<div class="att-row">${attBadge(s)}
@@ -249,6 +251,7 @@ function renderSpeakers(speakers) {
       <div class="share"><span style="width:${pct(sp.share)}"></span></div>
       <p class="small">Mostly <b>${esc(sp.sentiment?.dominant || "neutral")}</b> · ${pct(sh.negative)} negative / ${pct(sh.positive)} positive${sp.top_emotion ? ` · strongest emotion <b>${esc(sp.top_emotion.label)}</b>` : ""}</p>
       ${cats.length ? `<div class="mini">${cats.map((c) => `<span>${esc(c.label)}</span><span class="v">${c.peak.toFixed(2)}</span><span class="track" style="grid-column:1/-1;height:5px;background:var(--surface-2);border-radius:99px;overflow:hidden"><span class="fill ${c.severity}" style="display:block;height:100%;width:${Math.max(2, c.peak * 100)}%"></span></span>`).join("")}</div>` : `<p class="muted small">No concerning categories.</p>`}
+      ${(sp.criticises || []).length ? `<p class="small">Criticises: ${sp.criticises.map((c) => esc(c.label.replace(/^Criticises (the )?/, ""))).join(", ")} <span class="muted">(informational)</span></p>` : ""}
       ${(sp.prosocial || []).length ? `<p class="small muted">Positive: ${sp.prosocial.map((c) => esc(c.label.toLowerCase())).join(", ")}</p>` : ""}
     </div>`;
   }).join("");

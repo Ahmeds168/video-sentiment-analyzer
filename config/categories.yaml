@@ -32,9 +32,9 @@ settings:
   corroborate_keys: [identity_attack, hate, toxicity, insult]
   modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
   risk_groups: [hate, harm]
-  non_flag_groups: [prosocial, context]   # shown, but never raised as concerns
+  non_flag_groups: [prosocial, context, institutions]   # shown, but never raised as concerns or risk
   # Zero-shot NLI says "yes" too easily. Per group, z' = (z - floor) / (1 - floor), below floor = 0.
-  calibration_floor: {hate: 0.3, harm: 0.3, rhetoric: 0.5, prosocial: 0.5, context: 0.3}
+  calibration_floor: {hate: 0.3, harm: 0.3, rhetoric: 0.5, prosocial: 0.5, context: 0.3, institutions: 0.5}
   # Categories are judged on neighbouring sentences of the same speaker, not single fragments.
   context_window: {min_words: 25, max_segments: 4, max_seconds: 40}
 
@@ -43,6 +43,7 @@ groups:
   harm: Harmful & toxic speech
   rhetoric: Rhetoric & manipulation
   prosocial: Prosocial & positive
+  institutions: Criticism of institutions (informational)
   context: Speech context
 
 group_defaults:
@@ -50,6 +51,7 @@ group_defaults:
   harm:      {corroborate: false, dampen: true}
   rhetoric:  {corroborate: false, dampen: false}
   prosocial: {corroborate: false, dampen: false}
+  institutions: {corroborate: false, dampen: false}
   context:   {corroborate: false, dampen: false}
 
 categories:
@@ -232,6 +234,21 @@ categories:
     hypotheses:
       - "This text encourages someone to hurt or kill themselves."
 
+  - id: anti_state_violence
+    label: Calls for violence against the state
+    group: harm
+    source: blend
+    signal: threat
+    signal_weight: 0.3
+    hypotheses:
+      - "The speaker calls for violence, rebellion or attacks against the state, its institutions or its security forces."
+
+  - id: violent_separatism
+    label: Calls to break up the country by force
+    group: harm
+    hypotheses:
+      - "The speaker calls for a region to break away from the country by force or armed struggle."
+
   - id: identity_attack
     label: Identity attack (general)
     group: harm
@@ -359,6 +376,44 @@ categories:
     group: prosocial
     hypotheses:
       - "This text offers constructive criticism or practical solutions."
+
+  # ---------------------------------------------------------- INSTITUTIONS
+  # Criticism of institutions is normal political speech: shown in the report,
+  # never counted as risk. Violent calls against the state are in the harm group.
+  - id: criticism_government
+    label: Criticises the government / politicians
+    group: institutions
+    hypotheses:
+      - "The speaker criticizes the government, ministers or politicians."
+    targets: [government, governments, minister, ministers, prime minister, president, parliament, assembly, cabinet, politician, politicians, ruling party, rulers, regime, opposition, election, elections]
+
+  - id: criticism_military
+    label: Criticises the military / security agencies
+    group: institutions
+    hypotheses:
+      - "The speaker criticizes the army, military, intelligence agencies or security forces."
+    targets: [army, military, generals, general, establishment, agencies, agency, intelligence, soldiers, security forces, armed forces, rangers, police, isi, fauj]
+
+  - id: criticism_judiciary
+    label: Criticises the courts / judiciary
+    group: institutions
+    hypotheses:
+      - "The speaker criticizes the courts, judges or the judiciary."
+    targets: [court, courts, judge, judges, judiciary, justice, chief justice, supreme court, high court, verdict, verdicts, bench]
+
+  - id: criticism_state
+    label: Criticises the state / country itself
+    group: institutions
+    hypotheses:
+      - "The speaker criticizes the state or the country's system as a whole."
+    targets: [state, country, nation, system, republic, constitution, pakistan, india, homeland, mulk, riyasat]
+
+  - id: criticism_religious_authorities
+    label: Criticises religious authorities
+    group: institutions
+    hypotheses:
+      - "The speaker criticizes religious scholars, clerics or religious authorities."
+    targets: [cleric, clerics, mullah, mullahs, mufti, muftis, maulana, maulvi, ulema, ulama, scholar, scholars, imam, imams, clergy, religious leaders, madrasa, madrassa, pir, pirs]
 
   # --------------------------------------------------------------- CONTEXT
   # Not concerns themselves: they adjust how other categories are read.

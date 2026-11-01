@@ -56,11 +56,11 @@ class ScoringSettings:
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
-    non_flag_groups: tuple = ("prosocial", "context")
+    non_flag_groups: tuple = ("prosocial", "context", "institutions")
     # Zero-shot NLI says "yes" too readily. Per group, scores below the floor become 0 and the
     # rest is stretched back to 0..1:  z' = (z - floor) / (1 - floor)
     calibration_floor: dict = field(default_factory=lambda: {
-        "hate": 0.3, "harm": 0.3, "rhetoric": 0.5, "prosocial": 0.5, "context": 0.3})
+        "hate": 0.3, "harm": 0.3, "rhetoric": 0.5, "prosocial": 0.5, "context": 0.3, "institutions": 0.5})
     # Categories are judged on a window of neighbouring sentences (same speaker), not one fragment.
     context_window: dict = field(default_factory=lambda: {"min_words": 25, "max_segments": 4, "max_seconds": 40})
 
@@ -620,6 +620,9 @@ def aggregate_speakers(segments: list[dict], categories: list[Category], groups:
                                if c["group"] not in s.non_flag_groups][:5],
             "prosocial": [{"id": c["id"], "label": c["label"], "peak": c["peak"]}
                           for c in prof["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium],
+            "criticises": [{"id": c["id"], "label": c["label"], "peak": c["peak"], "moments": c["flagged_segments"]}
+                           for c in sorted(prof["categories"], key=lambda c: -c["peak"])
+                           if c["group"] == "institutions" and c["peak"] >= s.medium],
             "delivery": prof["delivery"],
             "face": prof["face"],
         })
@@ -691,6 +694,15 @@ def summarize(report: dict, s: ScoringSettings) -> str:
     if rep and rep["prevalence"] >= 0.25 and not (att.get("quoted") or att.get("possibly_quoted")):
         parts.append(f"About {round(rep['prevalence'] * 100)}% of the speech quotes or describes other people's "
                      "views; scores there were lowered, so check whether the speaker endorses or criticises them.")
+
+    crit = sorted((c for c in o["categories"] if c["group"] == "institutions" and c["peak"] >= s.medium),
+                  key=lambda c: -c["peak"])
+    if crit:
+        def short(label: str) -> str:
+            return label.replace("Criticises ", "").replace("the ", "", 0)
+        parts.append("Criticism of institutions (informational, not counted as risk): " + "; ".join(
+            f"{short(c['label'])} ({c['flagged_segments']} moment{'s' if c['flagged_segments'] != 1 else ''})"
+            for c in crit[:5]) + ".")
 
     good = [c for c in o["categories"] if c["group"] == "prosocial" and c["peak"] >= s.medium]
     if good:
