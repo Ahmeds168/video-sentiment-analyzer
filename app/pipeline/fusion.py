@@ -236,6 +236,8 @@ def score_category(cat: Category, text: str, signals: dict[str, float],
         score = zs_val
     elif cat.source == "signal":
         score = float(signals.get(cat.signal, 0.0))
+    elif cat.signal not in signals:  # blend, but that model is switched off -> zero-shot alone
+        score = zs_val
     else:  # blend
         sig = float(signals.get(cat.signal, 0.0))
         score = (1.0 - cat.signal_weight) * zs_val + cat.signal_weight * sig

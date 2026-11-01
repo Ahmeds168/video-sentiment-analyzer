@@ -124,6 +124,9 @@ video.audio-only { height: 54px; background: transparent; }
 .tag.low { background: var(--low); } .tag.medium { background: var(--medium); } .tag.high { background: var(--high); }
 .seg.neg { border-left-color: var(--high); } .seg.pos { border-left-color: var(--good); }
 
+.foot { margin: 40px auto 32px; border-top: 1px solid var(--border); padding-top: 16px; }
+.foot summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.foot ul { padding-left: 18px; } .foot li { margin: 4px 0; } .foot a { color: inherit; }
 dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
   width: min(620px, calc(100% - 32px)); padding: 22px; }
 dialog::backdrop { background: rgba(0,0,0,.4); }

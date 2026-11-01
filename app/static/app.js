@@ -246,3 +246,10 @@ function renderSpeakers(speakers) {
     if (v && v.trim()) { names[b.dataset.id] = v.trim().slice(0, 40); renderSpeakers(speakers); renderTranscript(report.segments); }
   }));
 }
+
+/* -------------------------------------------------------------- credits */
+fetch("/api/credits").then((r) => r.json()).then((c) => {
+  $("#credits").innerHTML = (c.models || []).map((m) =>
+    `<li><a href="${esc(m.url || "#")}" target="_blank" rel="noopener">${esc(m.model)}</a> — ${esc(m.license)}${m.attribution ? `. ${esc(m.attribution)}` : ""}</li>`).join("")
+    + `<li>Licence profile: ${esc(c.license_profile)}</li>`;
+}).catch(() => {});

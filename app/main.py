@@ -65,7 +65,13 @@ def create_app(analyzer_factory=None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "models": settings.model_names(), "mode": settings.mode}
+        return {"status": "ok", "models": settings.model_names(), "mode": settings.mode,
+                "license_profile": settings.license_profile}
+
+    @app.get("/api/credits")
+    def credits():
+        """Models in use, their licences, and required attributions."""
+        return {"license_profile": settings.license_profile, "models": settings.credits()}
 
     @app.get("/api/categories")
     def categories():

@@ -75,10 +75,14 @@ class TextAnalyzer:
             for i, v in enumerate(values):
                 out[i][str(key)] = float(v)
 
-        for i, r in enumerate(self._classify("hate", self.s.hate_model, texts)):
-            out[i]["hate"] = r.get("hate", r.get("label_1", 0.0))
-        for i, r in enumerate(self._classify("irony", self.s.irony_model, texts)):
-            out[i]["irony"] = r.get("irony", r.get("label_1", 0.0))
+        # Models switched off by the licence profile simply leave their signal out;
+        # scoring then falls back to the zero-shot classifier for those categories.
+        if self.s.enable_hate_model:
+            for i, r in enumerate(self._classify("hate", self.s.hate_model, texts)):
+                out[i]["hate"] = r.get("hate", r.get("label_1", 0.0))
+        if self.s.enable_irony_model:
+            for i, r in enumerate(self._classify("irony", self.s.irony_model, texts)):
+                out[i]["irony"] = r.get("irony", r.get("label_1", 0.0))
         return out
 
     def zero_shot(self, texts: list[str], hypotheses: list[str]) -> list[dict[str, float]]:

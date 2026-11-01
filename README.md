@@ -216,6 +216,7 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 | `VSA_DIARIZATION_THRESHOLD` | `0.65` | lower = splits voices more eagerly |
 | `VSA_HF_TOKEN` | — | enables pyannote |
 | `VSA_PASSWORD` | — | password-protect the whole app (HTTP Basic auth) |
+| `VSA_LICENSE_PROFILE` | `research` | `commercial` = only commercially licensed models |
 
 Every model name can be swapped too (`VSA_SENTIMENT_MODEL`, `VSA_EMOTION_MODEL`,
 `VSA_HATE_MODEL`, `VSA_IRONY_MODEL`, `VSA_SER_MODEL`, `VSA_FACE_MODEL`, `VSA_DETOXIFY`).
@@ -247,6 +248,28 @@ pytest -q
 The tests replace the neural networks with deterministic fakes, so they run in
 seconds and check scoring, fusion, fast-mode screening, aggregation, speaker splitting, clustering,
 per-speaker profiles and the API.
+
+## Licences & commercial use
+
+Set **`VSA_LICENSE_PROFILE=commercial`** before offering Spectra as a paid
+service. It uses only models whose licences clearly allow paid use:
+
+| Part | Research (default) | Commercial |
+|---|---|---|
+| Fine categories | `deberta-v3-base-zeroshot-v2.0` (some non-commercial training data) | `deberta-v3-base-zeroshot-v2.0-c` |
+| Hate-speech model | Dynabench RoBERTa (no licence stated) | off — zero-shot + Detoxify cover it |
+| Sarcasm model | Cardiff irony (no licence stated) | off — zero-shot covers it |
+| Voice emotion | wav2vec2 on IEMOCAP (research data) | off — pitch, loudness, pauses still analysed |
+| Facial expression | ViT on FER2013 (licence unclear) | off |
+| Speech-to-text, sentiment, 28 emotions, toxicity, speakers | MIT / CC BY 4.0 / Apache-2.0 | same |
+
+The sentiment model is CC BY 4.0, so the app shows its credit under **Models &
+licences** at the bottom of every page (also at `/api/credits` and in each
+report's `meta.credits`). Any part can be switched back on explicitly
+(`VSA_ENABLE_VISUAL=1`, `VSA_ENABLE_VOICE_EMOTION=1`, `VSA_ENABLE_HATE_MODEL=1`,
+`VSA_ENABLE_IRONY_MODEL=1`) once you have a licensed replacement. Licence
+information was taken from the model cards in November 2026 — re-check them and
+get legal advice before launch.
 
 ## Limitations & responsible use
 

@@ -70,9 +70,11 @@ class AudioAnalyzer:
             if len(ser_clip) > max_len:  # keep the centre of very long segments
                 off = (len(ser_clip) - max_len) // 2
                 ser_clip = ser_clip[off:off + max_len]
-            emo = self.ser(np.ascontiguousarray(ser_clip, dtype=np.float32), top_k=None)
-            results.append({"emotion": {str(e["label"]).lower(): float(e["score"]) for e in emo},
-                            "prosody": feats})
+            emotion = None
+            if self.s.enable_voice_emotion:
+                emo = self.ser(np.ascontiguousarray(ser_clip, dtype=np.float32), top_k=None)
+                emotion = {str(e["label"]).lower(): float(e["score"]) for e in emo}
+            results.append({"emotion": emotion, "prosody": feats})
         mark_raised_voice(results)
         return results
 

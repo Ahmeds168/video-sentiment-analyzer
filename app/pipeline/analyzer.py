@@ -168,6 +168,8 @@ class VideoAnalyzer:
                            "face": bool(self.s.enable_visual and info["has_video"])},
             "models": self.s.model_names(),
             "speaker_separation": speaker_backend or "off",
+            "license_profile": self.s.license_profile,
+            "credits": self.s.credits(),
         }
         if not segments:
             meta["processing_seconds"] = round(time.time() - t0, 1)
@@ -207,7 +209,8 @@ class VideoAnalyzer:
         meta = {"filename": None, "duration": round(t, 2), "language": "en", "translated": False,
                 "mode": mode, "device": self.device, "source": "text",
                 "modalities": {"text": True, "voice": False, "face": False},
-                "models": self.s.model_names()}
+                "models": self.s.model_names(), "license_profile": self.s.license_profile,
+                "credits": self.s.credits()}
         if not segments:
             return fusion.build_report(meta, [], self.tax.categories, self.tax.groups, self.tax.scoring)
         text_out = self.analyze_text_segments(segments, mode)

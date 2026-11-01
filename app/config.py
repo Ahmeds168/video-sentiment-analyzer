@@ -21,6 +21,46 @@ def _flag(name: str, default: bool) -> bool:
     return _env(name, "1" if default else "0").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _opt_flag(name: str) -> bool | None:
+    """Explicit VSA_<name> wins; None means 'decide from the licence profile'."""
+    raw = os.getenv(f"VSA_{name}")
+    return None if raw is None else raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+# Licence notes as published on each model card (checked Nov 2026 - re-check before launch).
+# "commercial": True = licence clearly allows paid use; False = unclear / research-only data.
+MODEL_LICENSES = {
+    "faster-whisper": {"license": "MIT", "commercial": True, "url": "https://github.com/SYSTRAN/faster-whisper"},
+    "cardiffnlp/twitter-roberta-base-sentiment-latest": {
+        "license": "CC BY 4.0", "commercial": True,
+        "url": "https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest",
+        "attribution": "Sentiment model by Cardiff NLP (Loureiro et al., 2022), licensed CC BY 4.0"},
+    "SamLowe/roberta-base-go_emotions": {"license": "MIT", "commercial": True,
+                                         "url": "https://huggingface.co/SamLowe/roberta-base-go_emotions"},
+    "detoxify": {"license": "Apache-2.0", "commercial": True, "url": "https://github.com/unitaryai/detoxify"},
+    "MoritzLaurer/deberta-v3-base-zeroshot-v2.0-c": {
+        "license": "MIT (commercially-friendly training data)", "commercial": True,
+        "url": "https://huggingface.co/MoritzLaurer/deberta-v3-base-zeroshot-v2.0-c"},
+    "MoritzLaurer/deberta-v3-base-zeroshot-v2.0": {
+        "license": "MIT, but partly trained on non-commercial data", "commercial": False,
+        "url": "https://huggingface.co/MoritzLaurer/deberta-v3-base-zeroshot-v2.0"},
+    "facebook/roberta-hate-speech-dynabench-r4-target": {
+        "license": "not stated", "commercial": False,
+        "url": "https://huggingface.co/facebook/roberta-hate-speech-dynabench-r4-target"},
+    "cardiffnlp/twitter-roberta-base-irony": {"license": "not stated", "commercial": False,
+                                              "url": "https://huggingface.co/cardiffnlp/twitter-roberta-base-irony"},
+    "superb/wav2vec2-base-superb-er": {"license": "trained on IEMOCAP (research licence)", "commercial": False,
+                                       "url": "https://huggingface.co/superb/wav2vec2-base-superb-er"},
+    "trpakov/vit-face-expression": {"license": "Apache-2.0, trained on FER2013 (licence unclear)",
+                                    "commercial": False, "url": "https://huggingface.co/trpakov/vit-face-expression"},
+    "speechbrain/spkrec-ecapa-voxceleb": {"license": "Apache-2.0", "commercial": True,
+                                          "url": "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb"},
+    "pyannote/speaker-diarization-3.1": {"license": "MIT", "commercial": True,
+                                         "url": "https://huggingface.co/pyannote/speaker-diarization-3.1"},
+}
+COMMERCIAL_ZERO_SHOT = "MoritzLaurer/deberta-v3-base-zeroshot-v2.0-c"
+
+
 @dataclass
 class Settings:
     # --- general -----------------------------------------------------------
@@ -30,8 +70,14 @@ class Settings:
     categories_path: Path = field(default_factory=lambda: Path(_env("CATEGORIES", str(ROOT / "config" / "categories.yaml"))))
     max_upload_mb: int = field(default_factory=lambda: int(_env("MAX_UPLOAD_MB", "500")))
     password: str | None = field(default_factory=lambda: os.getenv("VSA_PASSWORD") or None)   # protects the whole app
-    enable_audio: bool = field(default_factory=lambda: _flag("ENABLE_AUDIO", True))
-    enable_visual: bool = field(default_factory=lambda: _flag("ENABLE_VISUAL", True))
+    # research (default) = most accurate models; commercial = only models whose licences allow paid use
+    license_profile: str = field(default_factory=lambda: _env("LICENSE_PROFILE", "research"))
+    enable_audio: bool = field(default_factory=lambda: _flag("ENABLE_AUDIO", True))         # prosody + voice models
+    # None = decided by license_profile (on for research, off for commercial)
+    enable_visual: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_VISUAL"))
+    enable_voice_emotion: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_VOICE_EMOTION"))
+    enable_hate_model: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_HATE_MODEL"))
+    enable_irony_model: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_IRONY_MODEL"))
     translate: bool = field(default_factory=lambda: _flag("TRANSLATE", True))
     batch_size: int = field(default_factory=lambda: int(_env("BATCH_SIZE", "16")))
     frames_per_segment: int = field(default_factory=lambda: int(_env("FRAMES_PER_SEGMENT", "3")))
@@ -50,9 +96,19 @@ class Settings:
     irony_model: str = field(default_factory=lambda: _env("IRONY_MODEL", "cardiffnlp/twitter-roberta-base-irony"))
     hate_model: str = field(default_factory=lambda: _env("HATE_MODEL", "facebook/roberta-hate-speech-dynabench-r4-target"))
     detoxify_variant: str = field(default_factory=lambda: _env("DETOXIFY", "unbiased"))
-    zero_shot_model: str = field(default_factory=lambda: _env("ZERO_SHOT_MODEL", "MoritzLaurer/deberta-v3-base-zeroshot-v2.0"))
+    zero_shot_model: str | None = field(default_factory=lambda: os.getenv("VSA_ZERO_SHOT_MODEL") or None)
     speech_emotion_model: str = field(default_factory=lambda: _env("SER_MODEL", "superb/wav2vec2-base-superb-er"))
     face_model: str = field(default_factory=lambda: _env("FACE_MODEL", "trpakov/vit-face-expression"))
+
+    def __post_init__(self):
+        if self.license_profile not in ("research", "commercial"):
+            raise ValueError("VSA_LICENSE_PROFILE must be 'research' or 'commercial'")
+        research = self.license_profile == "research"
+        for name in ("enable_visual", "enable_voice_emotion", "enable_hate_model", "enable_irony_model"):
+            if getattr(self, name) is None:
+                setattr(self, name, research)
+        if self.zero_shot_model is None:
+            self.zero_shot_model = "MoritzLaurer/deberta-v3-base-zeroshot-v2.0" if research else COMMERCIAL_ZERO_SHOT
 
     @property
     def upload_dir(self) -> Path:
@@ -63,18 +119,31 @@ class Settings:
         return self.data_dir / "results"
 
     def model_names(self) -> dict[str, str]:
+        voice = self.enable_audio and self.enable_voice_emotion
         return {
             "transcription": f"faster-whisper/{self.whisper_model}",
             "sentiment": self.sentiment_model,
             "emotion_text": self.emotion_model,
-            "irony": self.irony_model,
-            "hate_speech": self.hate_model,
+            "irony": self.irony_model if self.enable_irony_model else "off",
+            "hate_speech": self.hate_model if self.enable_hate_model else "off",
             "toxicity": f"detoxify/{self.detoxify_variant}",
             "zero_shot": self.zero_shot_model,
-            "emotion_voice": self.speech_emotion_model,
-            "emotion_face": self.face_model,
+            "emotion_voice": self.speech_emotion_model if voice else "off",
+            "prosody": "librosa (pitch, loudness, pauses, speech rate)" if self.enable_audio else "off",
+            "emotion_face": self.face_model if self.enable_visual else "off",
             "speakers": self.diarization_backend_label(),
         }
+
+    def credits(self) -> list[dict]:
+        """Every model in use, with its licence and any attribution the licence requires."""
+        out = []
+        for role, name in self.model_names().items():
+            if name == "off" or role == "prosody":
+                continue
+            key = name.split("/")[0] if name.startswith(("faster-whisper", "detoxify")) else name.split(" + ")[0]
+            info = MODEL_LICENSES.get(key, {"license": "unknown - check the model card", "commercial": False})
+            out.append({"role": role, "model": name, **info})
+        return out
 
     def diarization_backend_label(self) -> str:
         backend = self.diarization
