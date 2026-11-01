@@ -127,7 +127,14 @@ keep scores honest for the hate categories:
    hate/toxicity signals cancel the counter-speech reading, weak ones cancel the hate.
 7. **Quoting** — a *Speech context* detector spots when the speaker describes or
    quotes others' views ("they teach that…") and lowers concern scores there,
-   unless the language itself is hateful.
+   (hateful wording only partly weakens this, because quoting a hateful view
+   naturally uses hateful words).
+8. **Attribution on record** — every sentence is labelled *own view*, *possibly
+   quoting* or *quoting others*; the label appears in the transcript, evidence,
+   summary ("2 of the 5 flagged moments are the speaker quoting others") and
+   JSON. Quoted moments count at half weight in the risk score. A reviewer can
+   correct any label in the transcript, and the report is re-scored instantly
+   (`POST /api/rescore`), with the correction marked "set by you".
 
 All weights and thresholds live at the top of `categories.yaml`.
 
@@ -243,6 +250,7 @@ Interactive docs at `/docs`.
 | `GET` | `/api/jobs/{id}` | status, progress, stage and the report when done |
 | `GET` | `/api/jobs/{id}/media` | the uploaded file |
 | `POST` | `/api/analyze-text` | `{"text": "..."}` → report (text models only) |
+| `POST` | `/api/rescore` | `{report, overrides: {segment_id: quoted\|own\|auto}}` → updated report |
 | `GET` | `/api/categories` | the active taxonomy |
 
 The report contains `meta`, `overall` (risk score 0–100, summary, flags, every

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -61,6 +62,8 @@ class JobManager:
         return job
 
     def get(self, job_id: str) -> Job | None:
+        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{12}", job_id):
+            return None            # ids are 12 hex chars; anything else could be a path trick
         with self._lock:
             job = self._jobs.get(job_id)
         if job is None:  # finished in an earlier server run?

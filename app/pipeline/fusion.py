@@ -258,8 +258,9 @@ def score_category(cat: Category, text: str, signals: dict[str, float],
             # Strong counter-speech with weak hate signals -> big reduction.
             zs_val *= 1.0 - s.counter_speech_dampening * counter * (1.0 - corroboration)
         if reported > 0 and cat.group not in s.non_flag_groups:
-            # Describing or quoting a view is not holding it - unless the language itself is hateful.
-            zs_val *= 1.0 - s.reported_speech_dampening * reported * (1.0 - corroboration)
+            # Describing or quoting a view is not holding it. Quotes of hateful views naturally use
+            # hateful words, so toxic language only partly weakens this discount.
+            zs_val *= 1.0 - s.reported_speech_dampening * reported * (1.0 - 0.4 * corroboration)
 
     if cat.source == "zero_shot":
         score = zs_val
@@ -280,16 +281,31 @@ def _zs_cat(cat_id: str, zs: dict[str, float], categories: list[Category], s: Sc
     return s.calibrate(max((float(zs.get(h, 0.0)) for h in cat.hypotheses), default=0.0), cat.group)
 
 
+ATTRIBUTIONS = ("own", "possibly_quoted", "quoted")
+
+
+def attribution_of(reported: float, s: ScoringSettings) -> str:
+    if reported >= s.medium:
+        return "quoted"
+    if reported >= s.low:
+        return "possibly_quoted"
+    return "own"
+
+
 def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
-                     categories: list[Category], s: ScoringSettings) -> dict[str, float]:
+                     categories: list[Category], s: ScoringSettings,
+                     reported_override: float | None = None) -> dict[str, float]:
+    """reported_override: 1.0 / 0.0 when a reviewer has marked the sentence as a quote / own view."""
     corroboration = corroboration_of(signals, s)
     # Resolve "hateful AND condemning hate" contradictions with the dedicated hate/toxicity
     # models: strong hate signals cancel the counter-speech reading, and vice versa below.
     counter = _zs_cat("counter_speech", zs, categories, s) * (1.0 - 0.8 * corroboration)
-    reported = _zs_cat("reported_speech", zs, categories, s)
+    reported = _zs_cat("reported_speech", zs, categories, s) if reported_override is None else reported_override
     out = {c.id: _r(score_category(c, text, signals, zs, s, counter, reported)) for c in categories}
     if "counter_speech" in out:
         out["counter_speech"] = _r(counter)
+    if reported_override is not None and "reported_speech" in out:
+        out["reported_speech"] = _r(reported_override)
     return out
 
 
@@ -354,8 +370,14 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
     face_emotions = project_emotions((face_out or {}).get("expressions"), FACE_MAP)
     fused = fuse_emotions(text_emotions, audio_emotions, face_emotions, w)
     context = text_out.get("context") or seg["text"]
+    override = text_out.get("attribution_override")       # "quoted" / "own" set by a reviewer
+    forced = {"quoted": 1.0, "own": 0.0}.get(override) if override else None
     cats = score_categories(context, text_out.get("signals", {}),
-                            text_out.get("zero_shot", {}), categories, s)
+                            text_out.get("zero_shot", {}), categories, s, reported_override=forced)
+    if forced is None:
+        attribution, source = attribution_of(cats.get("reported_speech", 0.0), s), "auto"
+    else:
+        attribution, source = override, "reviewer"
     top_text_emotions = sorted((text_out.get("emotions") or {}).items(), key=lambda kv: -kv[1])[:5]
 
     return {
@@ -379,6 +401,12 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
         "signals": {k: _r(v) for k, v in (text_out.get("signals") or {}).items()},
         "categories": cats,
         "zero_shot_skipped": bool(text_out.get("zero_shot_skipped", False)),
+        "attribution": attribution,                 # own | possibly_quoted | quoted
+        "attribution_source": source,               # auto | reviewer
+        # raw window scores, kept so the report can be re-scored after a reviewer correction
+        "zero_shot": {k: round(float(v), 4) for k, v in (text_out.get("zero_shot") or {}).items()},
+        **({"emotions_raw": {k: round(float(v), 4) for k, v in text_out["emotions"].items()}}
+           if text_out.get("emotions") else {}),
         "prosody": (audio_out or {}).get("prosody"),
         "face_ratio": (face_out or {}).get("face_ratio"),
         "tone_mismatch": _maybe_r(tone_mismatch(text_out.get("sentiment"), audio_emotions, face_emotions, w)),
@@ -442,11 +470,14 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
             "mean": _r(mean),
             "prevalence": _r(prevalence),
             "flagged_segments": len(flagged),
+            "quoted_flagged": sum(1 for seg, _ in flagged if seg.get("attribution") == "quoted"),
             "severity": severity(peak, s),
             "evidence": [{"segment_id": seg["id"], "start": seg["start"], "end": seg["end"],
                           "time": fmt_time(seg["start"]), "text": seg["text"], "score": _r(v),
                           **({"speaker": seg["speaker"]} if seg.get("speaker") else {}),
-                          **({"context": seg["context"]} if seg.get("context") else {})}
+                          **({"context": seg["context"]} if seg.get("context") else {}),
+                          "attribution": seg.get("attribution", "own"),
+                          "attribution_source": seg.get("attribution_source", "auto")}
                          for seg, v in evidence],
         })
     return out
@@ -516,10 +547,18 @@ def _profile(segments: list[dict], categories: list[Category], groups: dict[str,
     flags = sorted((c for c in cats if c["group"] not in s.non_flag_groups and c["peak"] >= s.medium),
                    key=lambda c: -c["peak"])
     risky = [c for c in cats if c["group"] in s.risk_groups]
-    peak_max = max((c["peak"] for c in risky), default=0.0)
+    risky_ids = {c["id"] for c in risky}
+    # Quoting/describing a view still shows the words (categories keep their score), but it
+    # is not the speaker's own position, so it counts at reduced weight in the risk score.
+    weight = {"quoted": 0.5, "possibly_quoted": 0.75}
+    peak_max = max((seg["categories"].get(cid, 0.0) * weight.get(seg.get("attribution"), 1.0)
+                    for seg in segments for cid in risky_ids), default=0.0)
     prev_max = max((c["prevalence"] for c in risky), default=0.0)
     risk = clamp(0.8 * peak_max + 0.2 * prev_max)
     mismatches = [seg["tone_mismatch"] for seg in segments if seg.get("tone_mismatch") is not None]
+    concern_ids = {c.id for c in categories if c.group not in s.non_flag_groups}
+    flagged_moments = [seg for seg in segments
+                       if any(seg["categories"].get(cid, 0.0) >= s.flag_threshold for cid in concern_ids)]
 
     return {
         "sentiment": {"average": sent_avg, "time_share": {k: _r(v) for k, v in share.items()},
@@ -538,6 +577,12 @@ def _profile(segments: list[dict], categories: list[Category], groups: dict[str,
         "tone_mismatch_mean": _r(sum(mismatches) / len(mismatches)) if mismatches else None,
         "risk_score": int(round(risk * 100)),
         "risk_level": severity(risk, s),
+        "attribution": {
+            "flagged_moments": len(flagged_moments),
+            "quoted": sum(1 for x in flagged_moments if x.get("attribution") == "quoted"),
+            "possibly_quoted": sum(1 for x in flagged_moments if x.get("attribution") == "possibly_quoted"),
+            "reviewed": sum(1 for x in segments if x.get("attribution_source") == "reviewer"),
+        },
     }
 
 
@@ -568,6 +613,7 @@ def aggregate_speakers(segments: list[dict], categories: list[Category], groups:
             "risk_score": prof["risk_score"],
             "risk_level": prof["risk_level"],
             "flags": prof["flags"],
+            "attribution": prof["attribution"],
             "top_categories": [{"id": c["id"], "label": c["label"], "group": c["group"], "peak": c["peak"],
                                 "severity": c["severity"]}
                                for c in sorted(prof["categories"], key=lambda c: -c["peak"])
@@ -627,8 +673,22 @@ def summarize(report: dict, s: ScoringSettings) -> str:
     else:
         parts.append("No hate-speech, harmful or manipulative category reached the medium threshold.")
 
+    att = o.get("attribution") or {}
+    if att.get("quoted") or att.get("possibly_quoted"):
+        n, q, pq = att["flagged_moments"], att["quoted"], att["possibly_quoted"]
+        bits = []
+        if q:
+            bits.append(f"{q} {'is' if q == 1 else 'are'} the speaker quoting or describing others' views")
+        if pq:
+            bits.append(f"{pq} may be")
+        parts.append(f"Of the {n} flagged moment{'s' if n != 1 else ''}, " + " and ".join(bits)
+                     + " - these are not necessarily the speaker's own opinions.")
+    if att.get("reviewed"):
+        parts.append(f"{att['reviewed']} sentence attribution{'s were' if att['reviewed'] != 1 else ' was'} "
+                     "set by a reviewer.")
+
     rep = next((c for c in o["categories"] if c["id"] == "reported_speech"), None)
-    if rep and rep["prevalence"] >= 0.25:
+    if rep and rep["prevalence"] >= 0.25 and not (att.get("quoted") or att.get("possibly_quoted")):
         parts.append(f"About {round(rep['prevalence'] * 100)}% of the speech quotes or describes other people's "
                      "views; scores there were lowered, so check whether the speaker endorses or criticises them.")
 
@@ -656,3 +716,43 @@ def summarize(report: dict, s: ScoringSettings) -> str:
     parts.append(f"Overall risk score: {o['risk_score']}/100 ({o['risk_level']}). "
                  "Scores are machine-learning estimates and should be reviewed by a person.")
     return " ".join(parts)
+
+
+# --------------------------------------------------------------------------
+# Reviewer corrections
+# --------------------------------------------------------------------------
+def rescore_report(report: dict, overrides: dict, categories: list[Category],
+                   groups: dict[str, str], s: ScoringSettings) -> dict:
+    """Apply reviewer attributions {segment_id: "quoted" | "own" | "auto"} and rebuild the report.
+
+    Uses the raw scores stored in each segment, so no model has to run again."""
+    segs = report.get("segments") or []
+    if segs and "zero_shot" not in segs[0]:
+        raise ValueError("This report was made by an older version and can't be re-scored. Analyse the video again.")
+    wanted = {str(k): v for k, v in (overrides or {}).items()}
+    for v in wanted.values():
+        if v not in ("quoted", "own", "auto"):
+            raise ValueError(f"attribution must be quoted, own or auto, not {v!r}")
+    new = []
+    for seg in segs:
+        sid = str(seg["id"])
+        current = seg.get("attribution") if seg.get("attribution_source") == "reviewer" else None
+        choice = wanted.get(sid, current or "auto")
+        text_out = {
+            "sentiment": seg.get("sentiment"), "emotions": seg.get("emotions_raw"),
+            "signals": seg.get("signals", {}), "zero_shot": seg.get("zero_shot", {}),
+            "zero_shot_skipped": seg.get("zero_shot_skipped", False),
+            "window": seg.get("window"), "context": seg.get("context"),
+            "attribution_override": None if choice == "auto" else choice,
+        }
+        rebuilt = build_segment(
+            {k: seg[k] for k in ("id", "start", "end", "text", "original_text", "speaker") if k in seg},
+            text_out, None, None, categories, s)
+        # keep voice / face results exactly as analysed
+        for key in ("emotions", "prosody", "face_ratio", "tone_mismatch"):
+            if key in seg:
+                rebuilt[key] = seg[key]
+        rebuilt["emotions"]["text"] = seg.get("emotions", {}).get("text")
+        new.append(rebuilt)
+    meta = dict(report.get("meta") or {})
+    return build_report(meta, new, categories, groups, s)

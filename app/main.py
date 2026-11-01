@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import secrets
 import uuid
 from pathlib import Path
@@ -22,6 +23,11 @@ STATIC = Path(__file__).parent / "static"
 class TextIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=20_000)
     mode: str = "thorough"
+
+
+class RescoreIn(BaseModel):
+    report: dict
+    overrides: dict[str, str] = Field(default_factory=dict)   # {segment_id: quoted | own | auto}
 
 
 def create_app(analyzer_factory=None) -> FastAPI:
@@ -114,6 +120,22 @@ def create_app(analyzer_factory=None) -> FastAPI:
         if job is None or not job.path or not Path(job.path).exists():
             raise HTTPException(404, "Media not found")
         return FileResponse(job.path)
+
+    @app.post("/api/rescore")
+    def rescore(body: RescoreIn):
+        """Apply reviewer corrections (e.g. 'this sentence is a quote') and rebuild the report."""
+        from .pipeline.fusion import rescore_report
+
+        try:
+            new = rescore_report(body.report, body.overrides, taxonomy.categories, taxonomy.groups, taxonomy.scoring)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(400, f"Could not re-score this report: {exc}")
+        job_id = (new.get("meta") or {}).get("job_id")
+        job = jobs.get(job_id) if job_id else None
+        if job is not None and job.status == "done":       # keep the saved copy in sync
+            job.result = new
+            (settings.results_dir / f"{job.id}.json").write_text(json.dumps(new), encoding="utf-8")
+        return new
 
     @app.post("/api/analyze-text")
     def analyze_text(body: TextIn):

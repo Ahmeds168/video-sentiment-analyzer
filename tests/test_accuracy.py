@@ -45,7 +45,7 @@ def test_calibration_removes_weak_yes():
     assert S.calibrate(0.8, "unknown-group") == 0.8
 
 
-def test_quoting_lowers_scores_unless_language_is_hateful():
+def test_quoting_lowers_scores_even_with_hateful_words():
     zs = {hyp("misogyny"): 0.95, hyp("reported_speech"): 0.95}
     text = "They teach that a woman is a sex doll."
     quoted = fusion.score_categories(text, {"identity_attack": 0.1}, zs, TAX.categories, S)
@@ -53,7 +53,9 @@ def test_quoting_lowers_scores_unless_language_is_hateful():
     assert quoted["misogyny"] < 0.65 * plain["misogyny"]
     hateful = fusion.score_categories(text, {"identity_attack": 0.95}, zs, TAX.categories, S)
     hateful_plain = fusion.score_categories(text, {"identity_attack": 0.95}, {hyp("misogyny"): 0.95}, TAX.categories, S)
-    assert hateful["misogyny"] > 0.9 * hateful_plain["misogyny"]
+    # quoting a hateful view uses hateful words - the discount must survive (only partly weakened)
+    assert hateful["misogyny"] < 0.8 * hateful_plain["misogyny"]
+    assert hateful["misogyny"] > quoted["misogyny"]
     assert quoted["reported_speech"] > 0.9 and "reported_speech" not in {c.id for c in TAX.categories if c.group in ("hate", "harm")}
 
 

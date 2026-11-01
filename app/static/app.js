@@ -79,12 +79,15 @@ $("#dl").addEventListener("click", () => {
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
 
-function render(r) {
-  report = r; show("#results"); window.scrollTo({ top: 0 });
+function render(r, keep = false) {
+  report = r; show("#results");
+  if (!keep) window.scrollTo({ top: 0 });
   const o = r.overall, m = r.meta;
   const player = $("#player");
-  if (mediaUrl) { player.src = mediaUrl; player.hidden = false; player.classList.toggle("audio-only", !m.modalities?.face); }
-  else player.closest(".media-card").hidden = true;
+  if (mediaUrl) {
+    if (!keep) { player.src = mediaUrl; player.hidden = false; }
+    player.classList.toggle("audio-only", !m.modalities?.face);
+  } else player.closest(".media-card").hidden = true;
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
     m.language && `<span>Language: ${esc(m.language)}${m.translated ? " → English" : ""}</span>`,
@@ -99,7 +102,7 @@ function render(r) {
   $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
   $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
 
-  names = {}; spkFilter = null;
+  if (!keep) { names = {}; spkFilter = null; }
   renderSpeakers(o.speakers || []);
   renderGroups(o.categories || []);
   charts.forEach((c) => c.destroy()); charts = [];
@@ -134,7 +137,7 @@ function openEvidence(id) {
   const c = report.overall.categories.find((x) => x.id === id); if (!c) return;
   $("#ev-title").textContent = `${c.label} — peak ${c.peak.toFixed(2)} (${c.severity})`;
   const stats = `<p class="muted small">Average ${c.mean.toFixed(2)} · flagged in ${c.flagged_segments} segment(s) · ${pct(c.prevalence)} of speaking time</p>`;
-  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)}<div><b>${esc(e.text)}</b></div>${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
+  const ev = c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
   $("#ev-body").innerHTML = stats + ev;
   $("#ev-body").querySelectorAll(".ev").forEach((el) => el.addEventListener("click", () => seek(+el.dataset.t)));
@@ -201,13 +204,21 @@ function renderTranscript(segs) {
     const tags = Object.entries(s.categories).filter(([k, v]) => labels[k] && v >= th.low).sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([k, v]) => `<span class="tag ${lvl(v)}">${esc(labels[k])} ${v.toFixed(2)}</span>`).join("");
     const cls = s.valence <= -0.4 ? "neg" : s.valence >= 0.4 ? "pos" : "";
+    const chosen = s.attribution_source === "reviewer" ? s.attribution : "auto";
+    const att = s.attribution ? `<div class="att-row">${attBadge(s)}
+        <select class="att" data-id="${s.id}" aria-label="Whose view is this?">
+          <option value="auto" ${chosen === "auto" ? "selected" : ""}>Attribution: automatic</option>
+          <option value="own" ${chosen === "own" ? "selected" : ""}>Speaker's own view</option>
+          <option value="quoted" ${chosen === "quoted" ? "selected" : ""}>Quoting / describing others</option>
+        </select></div>` : "";
     return `<div class="seg ${cls}" data-t="${s.start}" data-spk="${esc(s.speaker || "")}"><span class="t">${fmt(s.start)}</span><div>${multi ? who(s.speaker) : ""}<div>${esc(s.text)}</div>
-      ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}</div></div>`;
+      ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}${att}</div></div>`;
   }).join("");
   $("#transcript").querySelectorAll(".seg").forEach((el) => {
-    el.addEventListener("click", () => seek(+el.dataset.t));
+    el.addEventListener("click", (e) => { if (!e.target.closest(".att")) seek(+el.dataset.t); });
     el.hidden = !!spkFilter && el.dataset.spk !== spkFilter;
   });
+  $("#transcript").querySelectorAll("select.att").forEach((sel) => sel.addEventListener("change", () => setAttribution(sel)));
   const player = $("#player");
   player.ontimeupdate = () => {
     const t = player.currentTime;
@@ -253,3 +264,28 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
     `<li><a href="${esc(m.url || "#")}" target="_blank" rel="noopener">${esc(m.model)}</a> — ${esc(m.license)}${m.attribution ? `. ${esc(m.attribution)}` : ""}</li>`).join("")
     + `<li>Licence profile: ${esc(c.license_profile)}</li>`;
 }).catch(() => {});
+
+/* ---------------------------------------------------------- attribution */
+function attBadge(x) {
+  const by = x.attribution_source === "reviewer" ? " · set by you" : "";
+  if (x.attribution === "quoted") return `<span class="att-badge quoted">Quoting others${by}</span>`;
+  if (x.attribution === "possibly_quoted") return `<span class="att-badge maybe">Possibly quoting${by}</span>`;
+  if (x.attribution === "own" && by) return `<span class="att-badge own">Own view${by}</span>`;
+  return "";
+}
+
+async function setAttribution(sel) {
+  sel.disabled = true;
+  try {
+    const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report, overrides: { [sel.dataset.id]: sel.value } }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    const y = window.scrollY;
+    render(j, true);
+    window.scrollTo({ top: y });
+  } catch (e) {
+    alert("Could not update: " + e.message);
+    sel.disabled = false;
+  }
+}

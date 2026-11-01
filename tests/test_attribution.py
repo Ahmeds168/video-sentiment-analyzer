@@ -1,0 +1,124 @@
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings, load_taxonomy
+from app.main import create_app
+from app.pipeline import fusion
+from app.pipeline.analyzer import VideoAnalyzer
+from tests.fakes import FakeAudio, FakeDiarizer, FakeText, FakeTranscriber, FakeVisual
+from tests.test_pipeline import media  # noqa: F401  (fixture)
+
+TAX = load_taxonomy()
+S = TAX.scoring
+H = {c.id: c.hypotheses[0] for c in TAX.categories if c.hypotheses}
+
+
+def make_report(quote_score):
+    """Two sentences: a misogynistic line (possibly quoted) and a neutral one."""
+    lines = [("And look at the matter of a woman. A woman is a sex doll.",
+              {H["misogyny"]: 0.95, H["reported_speech"]: quote_score}, {"identity_attack": 0.7, "obscene": 0.6}),
+             ("Today I want to talk about our economy and schools.", {}, {"identity_attack": 0.01})]
+    segs = []
+    for i, (text, zs, sig) in enumerate(lines):
+        to = {"sentiment": {"negative": 0.8, "neutral": 0.2}, "emotions": {"disgust": 0.6, "neutral": 0.4},
+              "signals": sig, "zero_shot": zs}
+        segs.append(fusion.build_segment({"id": i, "start": i * 5.0, "end": i * 5.0 + 4, "text": text,
+                                          "speaker": "Speaker 1"}, to, None, None, TAX.categories, S))
+    return fusion.build_report({"duration": 10, "job_id": None}, segs, TAX.categories, TAX.groups, S)
+
+
+def cat(report, cid):
+    return next(c for c in report["overall"]["categories"] if c["id"] == cid)
+
+
+def test_attribution_is_recorded_on_segments_and_evidence():
+    r = make_report(quote_score=0.95)
+    assert r["segments"][0]["attribution"] == "quoted" and r["segments"][0]["attribution_source"] == "auto"
+    assert r["segments"][1]["attribution"] == "own"
+    assert make_report(0.62)["segments"][0]["attribution"] == "possibly_quoted"
+    ev = cat(r, "misogyny")["evidence"][0]
+    assert ev["attribution"] == "quoted" and ev["speaker"] == "Speaker 1"
+
+
+def test_summary_says_flagged_moment_is_a_quote():
+    # quoted but language still strong enough to flag: the record must say it's a quote
+    r = make_report(quote_score=0.95)
+    att = r["overall"]["attribution"]
+    if att["flagged_moments"]:
+        assert att["quoted"] == att["flagged_moments"]
+        assert "not necessarily the speaker's own opinions" in r["overall"]["summary"]
+    own = make_report(quote_score=0.0)
+    assert cat(own, "misogyny")["peak"] > cat(r, "misogyny")["peak"]
+
+
+def test_reviewer_can_mark_quote_and_undo():
+    auto = make_report(quote_score=0.0)                   # model missed the quote
+    assert auto["segments"][0]["attribution"] == "own"
+    base = cat(auto, "misogyny")["peak"]
+
+    marked = fusion.rescore_report(auto, {"0": "quoted"}, TAX.categories, TAX.groups, S)
+    s0 = marked["segments"][0]
+    assert s0["attribution"] == "quoted" and s0["attribution_source"] == "reviewer"
+    assert cat(marked, "misogyny")["peak"] < base
+    assert "set by a reviewer" in marked["overall"]["summary"]
+    assert marked["segments"][1] == {**auto["segments"][1]}                    # other sentence untouched
+
+    again = fusion.rescore_report(marked, {}, TAX.categories, TAX.groups, S)   # reviewer choice persists
+    assert again["segments"][0]["attribution_source"] == "reviewer"
+    undone = fusion.rescore_report(marked, {"0": "auto"}, TAX.categories, TAX.groups, S)
+    assert cat(undone, "misogyny")["peak"] == pytest.approx(base)
+    assert undone["segments"][0]["attribution_source"] == "auto"
+
+
+def test_rescore_rejects_bad_input():
+    r = make_report(0.0)
+    with pytest.raises(ValueError):
+        fusion.rescore_report(r, {"0": "maybe"}, TAX.categories, TAX.groups, S)
+    old = json.loads(json.dumps(r))
+    for seg in old["segments"]:
+        del seg["zero_shot"]
+    with pytest.raises(ValueError, match="older version"):
+        fusion.rescore_report(old, {"0": "quoted"}, TAX.categories, TAX.groups, S)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    from app import config
+    config.get_settings.cache_clear()
+    factory = lambda: VideoAnalyzer(Settings(device="cpu"), TAX, text=FakeText(), audio=FakeAudio(),
+                                    visual=FakeVisual(), transcriber=FakeTranscriber(), diarizer=FakeDiarizer())
+    yield TestClient(create_app(factory))
+    config.get_settings.cache_clear()
+
+
+def test_rescore_endpoint_updates_saved_job(client, media):  # noqa: F811
+    with open(media, "rb") as f:
+        job_id = client.post("/api/analyze", files={"file": ("c.mp4", f, "video/mp4")}).json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/jobs/{job_id}").json()
+        if j["status"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    rep = j["result"]
+    r = client.post("/api/rescore", json={"report": rep, "overrides": {"0": "quoted"}})
+    assert r.status_code == 200 and r.json()["segments"][0]["attribution_source"] == "reviewer"
+    saved = client.get(f"/api/jobs/{job_id}").json()["result"]
+    assert saved["segments"][0]["attribution"] == "quoted"
+    assert client.post("/api/rescore", json={"report": rep, "overrides": {"0": "nope"}}).status_code == 400
+
+
+def test_job_ids_cannot_escape_results_folder(client):
+    assert client.app.state.jobs.get("../../etc/passwd") is None
+    rep = make_report(0.0)
+    rep["meta"]["job_id"] = "../../secret"
+    assert client.post("/api/rescore", json={"report": rep, "overrides": {}}).status_code == 200
+
+
+def test_quotes_count_less_in_risk_score_but_stay_visible():
+    own, quoted = make_report(0.0), make_report(0.95)
+    assert quoted["overall"]["risk_score"] < own["overall"]["risk_score"]
+    assert cat(quoted, "identity_attack")["peak"] == cat(own, "identity_attack")["peak"]   # words still shown

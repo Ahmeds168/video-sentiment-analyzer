@@ -108,6 +108,12 @@ video.audio-only { height: 54px; background: transparent; }
 .fill.low { background: var(--low); } .fill.medium { background: var(--medium); } .fill.high { background: var(--high); }
 .prosocial .fill:not(.none) { background: var(--good); }
 .context .fill:not(.none) { background: var(--accent); }
+.att-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
+.att-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border); }
+.att-badge.quoted { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.att-badge.maybe { color: var(--accent); border-color: var(--accent); }
+.att-badge.own { color: var(--muted); }
 .ctx { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 4px 6px; }
 
