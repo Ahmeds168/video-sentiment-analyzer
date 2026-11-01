@@ -26,6 +26,9 @@ drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " "
 drop.addEventListener("drop", (e) => pick(e.dataTransfer.files[0]));
 
 const mode = () => document.querySelector("input[name=mode]:checked").value;
+// remember the last language picked on this device (Urdu by default)
+try { const saved = localStorage.getItem("spectra-lang"); if (saved && $("#lang").querySelector(`option[value="${saved}"]`)) $("#lang").value = saved; } catch {}
+$("#lang").addEventListener("change", () => { try { localStorage.setItem("spectra-lang", $("#lang").value); } catch {} });
 function show(id) { ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id)); }
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
 function fail(msg) { show("#error"); $("#error").innerHTML = `<strong>Analysis failed.</strong> ${esc(msg)} <p><button class="btn" onclick="location.reload()">Try again</button></p>`; }
