@@ -97,9 +97,9 @@ class Transcriber:
             self._model = WhisperModel(self.model_size, device=self.device, compute_type=compute)
         return self._model
 
-    def _run(self, wav_path: str, task: str, language: str | None = None):
+    def _run(self, audio, task: str, language: str | None = None):
         try:
-            return self._run_once(wav_path, task, language)
+            return self._run_once(audio, task, language)
         except (RuntimeError, OSError) as exc:
             # faster-whisper's GPU build needs matching cuDNN/cuBLAS libraries; on hosts
             # where they don't match (common on Colab), fall back to CPU instead of failing.
@@ -108,11 +108,11 @@ class Transcriber:
                 raise
             print(f"Whisper GPU failed ({exc}); retrying on CPU")
             self.device, self._model = "cpu", None
-            return self._run_once(wav_path, task, language)
+            return self._run_once(audio, task, language)
 
-    def _run_once(self, wav_path: str, task: str, language: str | None = None):
+    def _run_once(self, audio, task: str, language: str | None = None):
         segments, info = self.model.transcribe(
-            wav_path, task=task, language=language, beam_size=self.beam_size,
+            audio, task=task, language=language, beam_size=self.beam_size,
             vad_filter=True, condition_on_previous_text=False, word_timestamps=True)
         segs = []
         for s in segments:   # the generator does the actual decoding
@@ -121,12 +121,19 @@ class Transcriber:
         return [s for s in segs if s.text], info
 
     def transcribe(self, wav_path: str, translate: bool = True) -> dict:
-        original, info = self._run(wav_path, "transcribe")
+        # Hand Whisper the decoded 16 kHz samples instead of a file path, so it never uses
+        # its own PyAV-based decoder (whose API changed in PyAV 14 and breaks on Colab).
+        from .media import SAMPLE_RATE, load_wav
+
+        audio, sr = load_wav(wav_path)
+        if sr != SAMPLE_RATE:
+            raise RuntimeError(f"Expected {SAMPLE_RATE} Hz audio, got {sr} Hz")
+        original, info = self._run(audio, "transcribe")
         language = info.language
         translated = False
         analysis = original
         if translate and language != "en" and original:
-            analysis, _ = self._run(wav_path, "translate", language=language)
+            analysis, _ = self._run(audio, "translate", language=language)
             translated = True
             if not analysis:  # translation failed -> fall back to original text
                 analysis, translated = original, False

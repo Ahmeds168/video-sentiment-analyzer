@@ -137,3 +137,27 @@ def test_text_only_and_empty_inputs():
     assert len(r["segments"]) == 2 and r["overall"]["risk_score"] < 40
     empty = fusion.build_report({"duration": 0}, [], TAX.categories, TAX.groups, TAX.scoring)
     assert empty["overall"]["risk_score"] == 0
+
+
+def test_transcriber_feeds_samples_not_paths(tmp_path):
+    """Whisper must get decoded samples, never a path (its PyAV decoder breaks on PyAV >= 14)."""
+    import numpy as np
+    import soundfile as sf
+    from types import SimpleNamespace
+    from app.pipeline.transcribe import Transcriber
+
+    wav = tmp_path / "a.wav"
+    sf.write(wav, np.zeros(16000, dtype=np.float32), 16000)
+    seen = []
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen.append((type(audio), kw["task"]))
+            seg = SimpleNamespace(start=0.0, end=1.0, text=" hola amigos que tal", words=[])
+            return iter([seg]), SimpleNamespace(language="es", language_probability=0.9)
+
+    t = Transcriber("small", "cpu")
+    t._model = Model()
+    out = t.transcribe(str(wav), translate=True)
+    assert seen == [(np.ndarray, "transcribe"), (np.ndarray, "translate")]
+    assert out["translated"] and out["language"] == "es"
