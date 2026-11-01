@@ -53,7 +53,8 @@ async function poll(id) {
     if (!r.ok) return fail(j.detail || "Job not found");
     setProgress(0.05 + 0.95 * j.progress, j.stage);
     if (j.status === "done") {
-      if (!mediaUrl) mediaUrl = `/api/jobs/${id}/media`;
+      if (j.result?.meta?.source === "text") mediaUrl = null;
+      else if (!mediaUrl) mediaUrl = `/api/jobs/${id}/media`;
       return render(j.result);
     }
     if (j.status === "error") return fail(j.error);
@@ -67,7 +68,9 @@ $("#go-text").addEventListener("click", async () => {
   try {
     const r = await fetch("/api/analyze-text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode: mode() }) });
     const j = await r.json(); if (!r.ok) return fail(j.detail || r.statusText);
-    mediaUrl = null; fromFile = false; render(j);
+    mediaUrl = null; fromFile = false;
+    if (j.meta?.job_id) { currentJob = j.meta.job_id; history.replaceState(null, "", `#job=${currentJob}`); }
+    render(j);
   } catch (e) { fail(e.message); }
 });
 
@@ -125,7 +128,8 @@ async function loadHistory() {
       const when = j.created ? new Date(j.created * 1000).toLocaleString() : "";
       const right = j.status === "done" ? `<span class="pill ${esc(j.risk_level || "none")}">${j.risk_score ?? "–"}</span>`
         : j.status === "error" ? `<span class="muted small">failed</span>` : `<span class="muted small">${pct(j.progress || 0)}</span>`;
-      return `<button class="hist" data-id="${esc(j.id)}"><span><span class="name">${esc(j.filename || j.id)}</span><br><span class="muted small">${esc(when)}${j.duration ? " · " + fmt(j.duration) : ""}</span></span>${right}</button>`;
+      const kind = j.source === "text" ? "Text" : j.duration ? fmt(j.duration) : "";
+      return `<button class="hist" data-id="${esc(j.id)}"><span><span class="name">${esc(j.filename || j.id)}</span><br><span class="muted small">${esc(when)}${kind ? " · " + esc(kind) : ""}</span></span>${right}</button>`;
     }).join("");
     $("#history-list").querySelectorAll(".hist").forEach((b) => b.addEventListener("click", () => openJob(b.dataset.id)));
     $("#history").hidden = !$("#upload").hidden ? !jobs.length : true;
@@ -171,7 +175,7 @@ $("#share-btn").addEventListener("click", async () => {
     Check that each exists in the 🔑 Secrets panel with <b>Notebook access</b> on, that you are using the latest notebook (cell 2 prints “Customer share links: on”), then run cell 2 again.`;
   $("#share-form").hidden = !cfg.enabled;
   $("#sh-title").value = report.meta.filename || "";
-  const canVideo = !!currentJob && !fromFile;
+  const canVideo = !!currentJob && !fromFile && report.meta.source !== "text";
   $("#sh-video").checked = canVideo; $("#sh-video").disabled = !canVideo;
   $("#sh-video").closest("label").title = canVideo ? "" : "This report was opened from a file, so the server doesn't have its video.";
   $("#sh-progress").hidden = true;

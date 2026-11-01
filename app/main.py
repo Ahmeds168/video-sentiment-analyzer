@@ -147,7 +147,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/media", include_in_schema=False)
     def job_media(job_id: str):
         job = jobs.get(job_id)
-        if job is None or not job.path or not Path(job.path).exists():
+        if job is None or not job.path or not Path(job.path).is_file():
             raise HTTPException(404, "Media not found")
         return FileResponse(job.path)
 
@@ -234,7 +234,9 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
     def analyze_text(body: TextIn):
         """Run only the text models - useful for quickly testing the categories."""
         with jobs.model_lock:
-            return jobs.analyzer.analyze_text(body.text, mode=body.mode)
+            result = jobs.analyzer.analyze_text(body.text, mode=body.mode)
+        jobs.save_text(result, body.text)
+        return result
 
     return app
 

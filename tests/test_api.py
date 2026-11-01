@@ -65,6 +65,24 @@ def test_saved_reports_listed_after_restart(client, tmp_path):
 def test_text_endpoint(client):
     r = client.post("/api/analyze-text", json={"text": "All muslims are terrorists and like rats."})
     assert r.status_code == 200 and r.json()["overall"]["flags"]
+    # text analyses are kept like video jobs: listed, reopenable, no media
+    meta = r.json()["meta"]
+    assert meta["source"] == "text" and meta["filename"].startswith("Text: All muslims")
+    recent = client.get("/api/jobs").json()["jobs"]
+    assert recent[0]["id"] == meta["job_id"] and recent[0]["source"] == "text" and recent[0]["status"] == "done"
+    again = client.get(f"/api/jobs/{meta['job_id']}").json()
+    assert again["result"]["overall"]["risk_score"] == r.json()["overall"]["risk_score"]
+    assert client.get(f"/api/jobs/{meta['job_id']}/media").status_code == 404
+
+
+def test_saved_text_job_reloads_after_restart(client, tmp_path):
+    r = client.post("/api/analyze-text", json={"text": "Today I want to talk about schools. " * 5})
+    job_id = r.json()["meta"]["job_id"]
+    client.app.state.jobs._jobs.clear()                    # simulate a server restart
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "done"
+    assert client.get(f"/api/jobs/{job_id}/media").status_code == 404
+    row = next(j for j in client.get("/api/jobs").json()["jobs"] if j["id"] == job_id)
+    assert row["source"] == "text" and row["filename"].endswith("…")
 
 
 def test_password_protection(tmp_path, monkeypatch):

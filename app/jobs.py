@@ -15,7 +15,7 @@ from pathlib import Path
 @dataclass
 class Job:
     id: str
-    path: Path
+    path: Path | None
     filename: str
     mode: str
     num_speakers: int | None = None
@@ -64,6 +64,19 @@ class JobManager:
         self._pool.submit(self._run, job)
         return job
 
+    def save_text(self, result: dict, text: str) -> str:
+        """Keep a text analysis like a finished job, so it shows in Recent analyses and can be reopened."""
+        job_id = uuid.uuid4().hex[:12]
+        words = " ".join(text.split())
+        title = "Text: " + (words[:60] + "…" if len(words) > 60 else words)
+        result["meta"].update({"job_id": job_id, "filename": title, "source": "text"})
+        (self.s.results_dir / f"{job_id}.json").write_text(json.dumps(result), encoding="utf-8")
+        job = Job(id=job_id, path=None, filename=title, mode=result["meta"].get("mode", ""), status="done",
+                  progress=1.0, stage="Done", result=result, finished=time.time())
+        with self._lock:
+            self._jobs[job_id] = job
+        return job_id
+
     def recent(self, limit: int = 30) -> list[dict]:
         """Jobs from this server run plus reports saved earlier, newest first (no full results)."""
         rows: dict[str, dict] = {}
@@ -78,7 +91,7 @@ class JobManager:
             rows[f.stem] = {"id": f.stem, "filename": m.get("filename", ""), "status": "done",
                             "created": f.stat().st_mtime, "duration": m.get("duration"),
                             "risk_score": o.get("risk_score"), "risk_level": o.get("risk_level"),
-                            "language": m.get("language")}
+                            "language": m.get("language"), "source": m.get("source", "video")}
         with self._lock:
             live = list(self._jobs.values())
         for j in live:
@@ -86,6 +99,7 @@ class JobManager:
             row.update({"id": j.id, "filename": j.filename, "status": j.status, "created": j.created,
                         "progress": round(j.progress, 3), "stage": j.stage})
             if j.result:
+                row["source"] = j.result["meta"].get("source", "video")
                 row.update({"risk_score": j.result["overall"].get("risk_score"),
                             "risk_level": j.result["overall"].get("risk_level"),
                             "duration": j.result["meta"].get("duration")})
@@ -101,7 +115,8 @@ class JobManager:
             saved = self.s.results_dir / f"{job_id}.json"
             if saved.exists():
                 result = json.loads(saved.read_text(encoding="utf-8"))
-                job = Job(id=job_id, path=Path(result.get("meta", {}).get("stored_path", "")),
+                stored = result.get("meta", {}).get("stored_path")
+                job = Job(id=job_id, path=Path(stored) if stored else None,
                           filename=result.get("meta", {}).get("filename", ""),
                           mode=result.get("meta", {}).get("mode", ""), status="done", progress=1.0,
                           stage="Done", result=result)
