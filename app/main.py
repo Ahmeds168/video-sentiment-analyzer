@@ -1,11 +1,13 @@
 """FastAPI server: upload a video, poll the job, get the detailed report."""
 from __future__ import annotations
 
+import base64
+import secrets
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -35,6 +37,26 @@ def create_app(analyzer_factory=None) -> FastAPI:
     app = FastAPI(title="Video Sentiment Analyzer", version="1.0.0",
                   description="Multimodal, multi-category sentiment and harmful-speech analysis of spoken video.")
     app.state.jobs = jobs
+
+    if settings.password:
+        expected = settings.password.encode()
+
+        @app.middleware("http")
+        async def require_password(request: Request, call_next):
+            """HTTP Basic auth for the whole app (any user name, the configured password)."""
+            if request.url.path == "/api/health":
+                return await call_next(request)
+            header = request.headers.get("authorization", "")
+            if header.lower().startswith("basic "):
+                try:
+                    _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+                    if secrets.compare_digest(given.encode(), expected):
+                        return await call_next(request)
+                except Exception:
+                    pass
+            return Response("Password required", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Spectra"'})
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)

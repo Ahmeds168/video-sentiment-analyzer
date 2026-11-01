@@ -132,11 +132,33 @@ The free GPU makes analysis several times faster than a CPU server. Colab
 sessions end after ~90 minutes idle or ~12 hours, so run it when you need it and
 download the JSON reports you want to keep.
 
-**Permanent hosting:** the app needs ~6 GB of RAM, more than free web hosts
-give. Options are a paid Hugging Face Space (run *Actions → Deploy to Hugging
-Face Space* after adding the `HF_TOKEN` secret and `HF_SPACE` variable), an
-Oracle Cloud *Always Free* ARM VM (24 GB RAM, run the Dockerfile), or any VPS
-with Docker.
+## Always-on free hosting (Oracle Cloud)
+
+Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no
+cost — slower than Colab's GPU (a 5-minute video takes roughly 10–20 minutes).
+
+1. Sign up at oracle.com/cloud/free (a card is needed for verification; Always
+   Free resources are not charged).
+2. **Compute → Instances → Create instance**: image **Ubuntu 24.04**, shape
+   **Ampere → VM.Standard.A1.Flex, 2 OCPU, 12 GB**, boot volume 100 GB.
+   Download the SSH key, create.
+3. Open the instance → **Subnet → Default Security List → Add Ingress Rules**:
+   source `0.0.0.0/0`, TCP, destination port `80`.
+4. Connect (the **Cloud Shell** button in the Oracle console works from a phone):
+   `ssh -i key.pem ubuntu@<public-ip>`, then run:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/Ahmeds168/video-sentiment-analyzer/main/deploy/oracle-setup.sh | bash
+   ```
+
+   It installs Docker, builds the app, protects it with a password and prints
+   the link and password. Run the same command again to update.
+
+Oracle may reclaim Always Free VMs that stay almost completely idle for 7 days,
+and "Out of host capacity" when creating means trying another availability
+domain or later. A paid Hugging Face Space also works (*Actions → Deploy to
+Hugging Face Space* with an `HF_TOKEN` secret and `HF_SPACE` variable), as does
+any VPS with Docker. Set `VSA_PASSWORD` to protect any public deployment.
 
 ## Run it locally
 
@@ -193,6 +215,7 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 | `VSA_MAX_SPEAKERS` | `8` | upper limit when detecting |
 | `VSA_DIARIZATION_THRESHOLD` | `0.65` | lower = splits voices more eagerly |
 | `VSA_HF_TOKEN` | — | enables pyannote |
+| `VSA_PASSWORD` | — | password-protect the whole app (HTTP Basic auth) |
 
 Every model name can be swapped too (`VSA_SENTIMENT_MODEL`, `VSA_EMOTION_MODEL`,
 `VSA_HATE_MODEL`, `VSA_IRONY_MODEL`, `VSA_SER_MODEL`, `VSA_FACE_MODEL`, `VSA_DETOXIFY`).

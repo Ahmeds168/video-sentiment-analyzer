@@ -29,6 +29,7 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", str(ROOT / "data"))))
     categories_path: Path = field(default_factory=lambda: Path(_env("CATEGORIES", str(ROOT / "config" / "categories.yaml"))))
     max_upload_mb: int = field(default_factory=lambda: int(_env("MAX_UPLOAD_MB", "500")))
+    password: str | None = field(default_factory=lambda: os.getenv("VSA_PASSWORD") or None)   # protects the whole app
     enable_audio: bool = field(default_factory=lambda: _flag("ENABLE_AUDIO", True))
     enable_visual: bool = field(default_factory=lambda: _flag("ENABLE_VISUAL", True))
     translate: bool = field(default_factory=lambda: _flag("TRANSLATE", True))

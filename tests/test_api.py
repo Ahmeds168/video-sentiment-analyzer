@@ -50,3 +50,21 @@ def test_upload_and_poll(client, media):  # noqa: F811
 def test_text_endpoint(client):
     r = client.post("/api/analyze-text", json={"text": "All muslims are terrorists and like rats."})
     assert r.status_code == 200 and r.json()["overall"]["flags"]
+
+
+def test_password_protection(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("VSA_PASSWORD", "s3cret")
+    from app import config
+    config.get_settings.cache_clear()
+    try:
+        c = TestClient(create_app(lambda: None))
+        assert c.get("/api/health").status_code == 200              # health stays open
+        r = c.get("/")
+        assert r.status_code == 401 and "Basic" in r.headers["www-authenticate"]
+        assert c.get("/", auth=("x", "wrong")).status_code == 401
+        assert c.get("/", auth=("anyone", "s3cret")).status_code == 200
+        assert c.get("/api/categories", auth=("", "s3cret")).status_code == 200
+    finally:
+        monkeypatch.delenv("VSA_PASSWORD")
+        config.get_settings.cache_clear()
