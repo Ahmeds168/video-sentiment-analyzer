@@ -284,6 +284,13 @@ The free GPU makes analysis several times faster than a CPU server. Colab
 sessions end after ~90 minutes idle or ~12 hours, so run it when you need it and
 download the JSON reports you want to keep.
 
+### Keeping the models in Google Drive
+
+Cell 2 has a **KEEP_MODELS_IN_DRIVE** switch (on by default). The first analysis saves the models (about
+3 GB) to *My Drive / Spectra / model-cache*; later Colab sessions load them from there instead of
+downloading them again. Colab asks you to allow Drive access once per session. Untick it to download
+fresh each session instead; delete the folder in Drive to free the space.
+
 ## Always-on free hosting (Oracle Cloud)
 
 Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no
