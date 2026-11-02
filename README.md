@@ -394,6 +394,7 @@ per-speaker profiles and the API.
 
 ## Licences & commercial use
 
+On Colab, add a secret **`LICENSE_PROFILE`** = `commercial` (cell 2 prints which profile is active).
 Set **`VSA_LICENSE_PROFILE=commercial`** before offering Spectra as a paid
 service. It uses only models whose licences clearly allow paid use:
 
