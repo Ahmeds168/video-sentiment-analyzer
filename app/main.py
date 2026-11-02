@@ -299,7 +299,9 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         job = jobs.submit(None, f"{rec.get('client') or 'Customer'} — {rec.get('filename') or 'upload'}",
                           mode, rec.get("speakers") or None, language,
                           fetch=lambda: intake.download(sub_id, settings.upload_dir),
-                          source={"intake": sub_id, "client": rec.get("client")})
+                          source={"intake": sub_id, "client": rec.get("client"),
+                                  "email": (rec.get("contact") or {}).get("email"),
+                                  "name": (rec.get("contact") or {}).get("name")})
         intake.mark(sub_id, status="analysing", job_id=job.id)
         return {"job_id": job.id}
 

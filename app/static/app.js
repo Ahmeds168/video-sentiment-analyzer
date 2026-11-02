@@ -158,7 +158,25 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
 }).catch(() => {});
 
 /* ----------------------------------------------------- customer share links */
-let shareCfg = null, sharePoll = null, listPoll = null;
+let shareCfg = null, sharePoll = null, listPoll = null, shareContact = null;
+
+// The customer behind this analysis, when it came from the upload page (their email is on the upload).
+async function customerContact() {
+  const src = report?.meta?.source_upload;
+  if (!src) return null;
+  if (src.email) return src;
+  try {   // analysed before emails were kept on the report: look the upload up
+    const j = await (await fetch("/api/intake/submissions")).json();
+    const u = (j.submissions || []).find((x) => x.id === src.intake);
+    return u ? { ...src, email: u.contact?.email, name: u.contact?.name } : src;
+  } catch { return src; }
+}
+
+function customerMessage(s) {
+  const hello = shareContact?.name ? `Hello ${shareContact.name},` : "Hello,";
+  return `${hello}\n\nYour Spectra analysis report for "${s.title || "your file"}" is ready:\n${s.url}\n\n`
+    + `The link works until ${fmtDate(s.expires_at)}. Before it opens, you'll be asked to agree to keep the report confidential.\n\nBest regards`;
+}
 const fmtDate = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 async function shareConfig() {
@@ -176,6 +194,8 @@ $("#share-btn").addEventListener("click", async () => {
     Check that each exists in the 🔑 Secrets panel with <b>Notebook access</b> on, that you are using the latest notebook (cell 2 prints “Customer share links: on”), then run cell 2 again.`;
   $("#share-form").hidden = !cfg.enabled;
   $("#sh-title").value = report.meta.filename || "";
+  shareContact = await customerContact();
+  if (shareContact && !$("#sh-recipient").value) $("#sh-recipient").value = shareContact.name || shareContact.client || shareContact.email || "";
   const canVideo = !!currentJob && !fromFile && report.meta.source !== "text";
   $("#sh-video").checked = canVideo; $("#sh-video").disabled = !canVideo;
   $("#sh-video").closest("label").title = canVideo ? "" : "This report was opened from a file, so the server doesn't have its video.";
@@ -211,7 +231,7 @@ function watchShare(token) {
       const j = await (await fetch(`/api/shares/${token}`)).json();
       if (j.status === "uploading") { $("#sh-progress").textContent = `${j.stage || "Uploading"}…`; sharePoll = setTimeout(tick, 1500); return; }
       $("#sh-create").disabled = false;
-      $("#sh-progress").textContent = j.status === "ready" ? "Link ready. Copy it below and send it to your customer." : `Couldn't create the link: ${j.error || j.status}`;
+      $("#sh-progress").textContent = j.status === "ready" ? (shareContact?.email ? "Link ready. Use Email or Open in Gmail below to send it to your customer." : "Link ready. Copy it below and send it to your customer.") : `Couldn't create the link: ${j.error || j.status}`;
       loadShares(token);
     } catch { sharePoll = setTimeout(tick, 3000); }
   };
@@ -235,12 +255,23 @@ async function loadShares(highlight) {
           : "Not opened yet"}</div>` : ""}
         ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
         <div class="acts">
+          ${s.status === "ready" && shareContact?.email ? `<a class="btn primary sh-mail" target="_blank" rel="noopener">Email ${esc(shareContact.email)}</a><a class="btn ghost sh-gmail" target="_blank" rel="noopener">Open in Gmail</a>` : ""}
+          ${s.status === "ready" ? `<button class="btn ghost sh-msg">Copy message</button>` : ""}
           ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}
           ${s.status !== "uploading" ? `<button class="btn ghost sh-revoke">${s.status === "error" ? "Remove" : "Delete link"}</button>` : ""}
         </div></div>`;
     }).join("") : `<p class="muted small">None yet.</p>`;
     $("#sh-list").querySelectorAll(".sh-item").forEach((el) => {
       const t = el.dataset.token;
+      const s = list.find((x) => x.token === t);
+      if (s && s.status === "ready") {
+        const subject = `Your Spectra report: ${s.title || "analysis"}`, body = customerMessage(s);
+        const to = shareContact?.email || "";
+        const mail = el.querySelector(".sh-mail"), gmail = el.querySelector(".sh-gmail");
+        if (mail) mail.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        if (gmail) gmail.href = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        el.querySelector(".sh-msg")?.addEventListener("click", (ev) => copyText(body, ev.target));
+      }
       el.querySelector(".sh-copy")?.addEventListener("click", async (ev) => {
         const inp = el.querySelector("input"); inp.select();
         try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand("copy"); }

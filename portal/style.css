@@ -152,6 +152,7 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .sh-item input { flex: 1; min-width: 0; font: 13px "JetBrains Mono", monospace; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 .sh-item .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .sh-item .btn { padding: 6px 10px; font-size: 13px; }
+.sh-item a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .sh-item.expired, .sh-item.error { opacity: .7; }
 .inbox-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .inbox-head h3 { margin: 0; }

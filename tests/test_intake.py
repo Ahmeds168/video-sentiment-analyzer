@@ -76,6 +76,7 @@ def test_inbox_analyse_and_delete(client, r2, media):  # noqa: F811
     assert j["status"] == "done", j
     meta = j["result"]["meta"]
     assert meta["filename"] == "ABC News — Interview 1.mp4" and meta["source_upload"]["intake"] == sub
+    assert meta["source_upload"]["email"] == "ali@example.com" and meta["source_upload"]["name"] == "Ali"
     job = client.app.state.jobs.get(job_id)
     assert job.language == "ur" and job.num_speakers == 2            # the customer's language and speakers are used
     assert client.get(f"/api/jobs/{job_id}/media").status_code == 200
