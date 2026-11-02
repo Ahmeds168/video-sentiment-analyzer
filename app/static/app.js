@@ -160,6 +160,15 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
 /* ----------------------------------------------------- customer share links */
 let shareCfg = null, sharePoll = null, listPoll = null, shareContact = null;
 
+// A title a customer can read: no file extension, and no machine-made names like "62d67e9c816a…".
+function niceTitle(name) {
+  const s = String(name || "").replace(/\.[a-z0-9]{2,5}$/i, "");
+  const [who, file] = s.includes(" — ") ? s.split(" — ", 2) : ["", s];
+  const machine = !file || /^[0-9a-f_-]{16,}$/i.test(file.replace(/\s/g, "")) || /^(VID|IMG|AUD|PXL)[\s_-]?[\d_ -]+$/i.test(file) || /^WhatsApp (Video|Audio|Ptt)\b/i.test(file);
+  const nice = machine ? "Video analysis" : file;
+  return who ? `${who} — ${nice}` : nice;
+}
+
 // The customer behind this analysis, when it came from the upload page (their email is on the upload).
 async function customerContact() {
   const src = report?.meta?.source_upload;
@@ -193,7 +202,7 @@ $("#share-btn").addEventListener("click", async () => {
   $("#share-setup").innerHTML = cfg.enabled ? "" : `Sharing isn't switched on yet. The app can't see these Colab secrets: <b>${(cfg.missing || []).map((k) => esc(colabName(k))).join(", ")}</b>.
     Check that each exists in the 🔑 Secrets panel with <b>Notebook access</b> on, that you are using the latest notebook (cell 2 prints “Customer share links: on”), then run cell 2 again.`;
   $("#share-form").hidden = !cfg.enabled;
-  $("#sh-title").value = report.meta.filename || "";
+  $("#sh-title").value = niceTitle(report.meta.filename);
   shareContact = await customerContact();
   if (shareContact && !$("#sh-recipient").value) $("#sh-recipient").value = shareContact.name || shareContact.client || shareContact.email || "";
   const canVideo = !!currentJob && !fromFile && report.meta.source !== "text";
