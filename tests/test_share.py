@@ -79,6 +79,13 @@ def test_share_lifecycle(client, r2, media):  # noqa: F811
 
     listed = client.get(f"/api/shares?job_id={job_id}").json()["shares"]
     assert [x["token"] for x in listed] == [token]
+    assert listed[0]["accepted_at"] is None and listed[0]["views"] == 0
+
+    # the Worker logs agreement and views in views/{token}.json; Spectra shows them
+    r2.put_object(Bucket="", Key=f"views/{token}.json",
+                  Body=json.dumps({"accepted_at": 1793600000, "views": 3, "last_viewed_at": 1793603600}).encode())
+    seen = client.get(f"/api/shares/{token}").json()
+    assert seen["accepted_at"] == 1793600000 and seen["views"] == 3 and seen["last_viewed_at"] == 1793603600
     assert client.get("/api/shares?job_id=ffffffffffff").json()["shares"] == []
 
     ext = client.patch(f"/api/shares/{token}", json={"expires_in_minutes": 3 * 1440}).json()
@@ -137,3 +144,8 @@ def test_worker_assets_up_to_date():
     root = Path(__file__).resolve().parents[1]
     r = subprocess.run([sys.executable, str(root / "cloudflare" / "build.py"), "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_default_expiry_is_three_days():
+    from app.main import ShareIn
+    assert ShareIn(job_id="abcdef123456").expires_in_minutes == 3 * 24 * 60

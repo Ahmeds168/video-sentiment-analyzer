@@ -229,6 +229,9 @@ async function loadShares(highlight) {
         : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
       return `<div class="sh-item ${s.status}${s.token === highlight ? " new" : ""}" data-token="${esc(s.token)}">
         <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.recipient ? ` · for ${esc(s.recipient)}` : ""}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
+        ${s.status === "ready" || s.status === "expired" ? `<div class="muted small">${s.accepted_at
+          ? `Customer agreed to the terms ${fmtDate(s.accepted_at)} · opened ${s.views || 0}×${s.last_viewed_at ? `, last ${fmtDate(s.last_viewed_at)}` : ""}`
+          : "Not opened yet"}</div>` : ""}
         ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
         <div class="acts">
           ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}
@@ -243,7 +246,7 @@ async function loadShares(highlight) {
         ev.target.textContent = "Copied"; setTimeout(() => (ev.target.textContent = "Copy"), 1500);
       });
       el.querySelector(".sh-extend")?.addEventListener("click", async () => {
-        const v = prompt("Make the link work for how many more days from now? (e.g. 7, or 0.5 for 12 hours)", "7");
+        const v = prompt("Make the link work for how many more days from now? (e.g. 3, or 0.5 for 12 hours)", "3");
         if (v === null) return;
         const minutes = Math.round(parseFloat(v) * 1440);
         if (!(minutes >= 5)) return alert("Enter a number of days, at least 0.01.");

@@ -29,7 +29,7 @@ class TextIn(BaseModel):
 class ShareIn(BaseModel):
     job_id: str | None = None                  # share a finished analysis on this server...
     report: dict | None = None                 # ...or a report opened from a JSON file (no video)
-    expires_in_minutes: int = Field(7 * 24 * 60, ge=5, le=366 * 24 * 60)
+    expires_in_minutes: int = Field(3 * 24 * 60, ge=5, le=366 * 24 * 60)
     include_video: bool = True
     allow_download: bool = False
     title: str | None = Field(None, max_length=120)

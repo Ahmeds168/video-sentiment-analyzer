@@ -9,6 +9,7 @@ Bucket layout (all private):
     shares/{token}.json   share record: title, expiry, flags        (read by the Worker)
     reports/{token}.json  customer copy of the report, internals removed
     videos/{token}.mp4    browser-friendly copy of the video (H.264/AAC, faststart)
+    views/{token}.json    written by the Worker: when the customer agreed to the terms, how often it was opened
 """
 from __future__ import annotations
 
@@ -166,9 +167,9 @@ class ShareStore:
         self.client.put_object(Bucket=self.s.r2_bucket, Key=key, Body=json.dumps(obj).encode(),
                                ContentType="application/json", **extra)
 
-    def _get_record(self, token: str) -> dict | None:
+    def _get_record(self, token: str, prefix: str = "shares") -> dict | None:
         try:
-            obj = self.client.get_object(Bucket=self.s.r2_bucket, Key=f"shares/{token}.json")
+            obj = self.client.get_object(Bucket=self.s.r2_bucket, Key=f"{prefix}/{token}.json")
             return json.loads(obj["Body"].read())
         except Exception as exc:
             if "NoSuchKey" in type(exc).__name__ or "NoSuchKey" in str(exc) or "404" in str(exc):
@@ -183,7 +184,13 @@ class ShareStore:
         if pending:
             return self.public(pending)
         rec = self._get_record(token)
-        return self.public({**rec, "status": "ready"}) if rec else None
+        return self.public({**rec, "status": "ready", "_views": self._views(token)}) if rec else None
+
+    def _views(self, token: str) -> dict:
+        try:
+            return self._get_record(token, "views") or {}
+        except Exception:
+            return {}
 
     def list(self, job_id: str | None = None) -> list[dict]:
         out: dict[str, dict] = {}
@@ -198,7 +205,7 @@ class ShareStore:
                 if TOKEN_RE.fullmatch(t):
                     rec = self._get_record(t)
                     if rec:
-                        out[t] = {**rec, "status": "ready"}
+                        out[t] = {**rec, "status": "ready", "_views": self._views(t)}
             if not page.get("IsTruncated"):
                 break
             token = page.get("NextContinuationToken")
@@ -228,7 +235,8 @@ class ShareStore:
     def _delete_objects(self, token: str):
         try:
             self.client.delete_objects(Bucket=self.s.r2_bucket, Delete={"Objects": [
-                {"Key": f"shares/{token}.json"}, {"Key": f"reports/{token}.json"}, {"Key": f"videos/{token}.mp4"}]})
+                {"Key": f"shares/{token}.json"}, {"Key": f"reports/{token}.json"}, {"Key": f"videos/{token}.mp4"},
+                {"Key": f"views/{token}.json"}]})
         except Exception:
             traceback.print_exc()
 
@@ -239,6 +247,9 @@ class ShareStore:
             status = "expired"
         return {"token": rec["token"], "url": self.url(rec["token"]), "title": rec.get("title"),
                 "recipient": rec.get("recipient"),
+                "accepted_at": (rec.get("_views") or {}).get("accepted_at"),
+                "views": (rec.get("_views") or {}).get("views", 0),
+                "last_viewed_at": (rec.get("_views") or {}).get("last_viewed_at"),
                 "created_at": rec["created_at"], "expires_at": rec["expires_at"], "status": status,
                 "stage": rec.get("stage"), "error": rec.get("error"), "has_video": rec.get("has_video", False),
                 "allow_download": rec.get("allow_download", False), "job_id": rec.get("job_id"),

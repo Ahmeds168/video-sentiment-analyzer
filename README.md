@@ -241,7 +241,10 @@ No web page can stop a screenshot or a phone camera, so the viewer combines dete
   viewer page itself (opening them directly or embedding them elsewhere gets 403), and are never cached.
 * **Code can't be lifted:** at deploy time the viewer's JavaScript is merged, obfuscated and minified
   (`cloudflare/protect.mjs`); the readable source stays in this private repo.
-* **Legal notice:** the page states it is confidential and prepared for the named customer.
+* **Agree before viewing:** the customer must tick "I agree" to confidentiality terms before anything
+  loads. The Worker enforces it (the report and video are refused without the agreement cookie), and logs
+  when they agreed and how often the report was opened; the Share window shows this for each link.
+* **Short links by default:** new links last 3 days unless you choose otherwise; extend them any time.
 
 ### Sharing a report
 

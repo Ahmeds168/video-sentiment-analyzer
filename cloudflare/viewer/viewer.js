@@ -3,7 +3,7 @@ const TOKEN = location.pathname.split("/")[2] || "";
 const base = `/r/${encodeURIComponent(TOKEN)}`;
 
 function show(id) {
-  ["#loading", "#error", "#results"].forEach((s) => { const el = $(s); if (el) el.hidden = s !== id; });
+  ["#loading", "#error", "#gate", "#results"].forEach((s) => { const el = $(s); if (el) el.hidden = s !== id; });
 }
 
 function stop(title, msg) {
@@ -18,6 +18,8 @@ async function load() {
     if (ir.status === 410) return stop("This link has expired.", "Ask the person who sent it for a new link.");
     if (!ir.ok) return stop("This link isn't valid.", "Check that you opened the whole link, or ask for a new one.");
     const info = await ir.json();
+    $("#expires").textContent = `Available until ${new Date(info.expires_at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`;
+    if (!info.accepted) await agree(info);
 
     const rr = await fetch(`${base}/report`, { cache: "no-store" });
     if (!rr.ok) return stop("The report couldn't be loaded.", "Please refresh the page in a minute.");
@@ -42,6 +44,24 @@ async function load() {
     console.error(e);
     stop("The report couldn't be loaded.", "Check your connection and refresh the page.");
   }
+}
+
+/* ------------------------------------------------------- confidentiality */
+function agree(info) {
+  $("#gate-title").textContent = info.title || "Analysis report";
+  $("#gate-for").textContent = info.recipient ? `Prepared for ${info.recipient}.` : "";
+  show("#gate");
+  const ok = $("#gate-ok"), go = $("#gate-go");
+  ok.addEventListener("change", () => (go.disabled = !ok.checked));
+  return new Promise((resolve) => {
+    go.addEventListener("click", async () => {
+      go.disabled = true; go.textContent = "Opening…";
+      const r = await fetch(`${base}/accept`, { method: "POST", cache: "no-store" }).catch(() => null);
+      if (!r || !r.ok) { go.disabled = false; go.textContent = "View report"; return alert("Couldn't continue. Please check your connection and try again."); }
+      show("#loading");
+      resolve();
+    });
+  });
 }
 
 /* ------------------------------------------------------------- protection */

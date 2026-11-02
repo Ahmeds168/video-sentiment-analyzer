@@ -131,6 +131,11 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .thumb img { width: 112px; height: auto; border-radius: 6px; display: block; }
 .visual .fill.medium, .visual .fill.high { background: var(--high); }
 .note { font-size: 13px; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+.gate { max-width: 640px; margin: 32px auto; display: grid; gap: 10px; }
+.gate h1 { font-size: 22px; margin: 0; }
+.gate ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.gate .check { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+.gate .btn { justify-self: start; }
 .notice-card { margin-top: 48px; text-align: center; padding: 40px 20px; }
 .notice-card h1 { font-size: 24px; margin: 0 0 8px; }
 #share-dlg { width: min(560px, calc(100vw - 32px)); }

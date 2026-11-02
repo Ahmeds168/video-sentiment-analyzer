@@ -5,6 +5,7 @@
 //
 //   /r/{token}          viewer page
 //   /r/{token}/info     title, expiry and options (no internal fields)
+//   /r/{token}/accept   POST: the customer agrees to the confidentiality terms (logged, sets a cookie)
 //   /r/{token}/report   the customer copy of the report
 //   /r/{token}/video    the video, with byte-range support so it can be seeked
 //   /assets/*           viewer script and styles
@@ -66,6 +67,39 @@ async function loadShare(env, token) {
   }
 }
 
+const cookieName = (token) => `sv_${token}`;
+
+function hasAccepted(request, token) {
+  const cookies = request.headers.get("cookie") || "";
+  return cookies.split(/;\s*/).some((c) => c === `${cookieName(token)}=1`);
+}
+
+async function loadViews(env, token) {
+  const obj = await env.BUCKET.get(`views/${token}.json`);
+  if (!obj) return { accepted_at: null, views: 0, last_viewed_at: null };
+  try { return await obj.json(); } catch { return { accepted_at: null, views: 0, last_viewed_at: null }; }
+}
+
+async function saveViews(env, token, views) {
+  await env.BUCKET.put(`views/${token}.json`, JSON.stringify(views), { httpMetadata: { contentType: "application/json" } });
+}
+
+async function accept(env, token, share) {
+  const now = Math.floor(Date.now() / 1000);
+  const views = await loadViews(env, token);
+  views.accepted_at ||= now;
+  views.last_accepted_at = now;
+  await saveViews(env, token, views);
+  const maxAge = Math.max(60, Math.floor(share.expires_at - now));
+  return new Response(null, {
+    status: 204,
+    headers: headers({
+      "Cache-Control": "no-store",
+      "Set-Cookie": `${cookieName(token)}=1; Path=/r/${token}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`,
+    }),
+  });
+}
+
 async function serveVideo(request, env, token) {
   const key = `videos/${token}.mp4`;
   let obj;
@@ -100,7 +134,8 @@ async function serveVideo(request, env, token) {
 
 async function handle(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "Method not allowed" });
+  const isAccept = request.method === "POST" && /^\/r\/[^/]+\/accept\/?$/.test(url.pathname);
+  if (request.method !== "GET" && request.method !== "HEAD" && !isAccept) return json(405, { error: "Method not allowed" });
 
   if (url.pathname.startsWith("/assets/")) {
     const name = url.pathname.slice("/assets/".length);
@@ -109,7 +144,7 @@ async function handle(request, env) {
     return new Response(ASSETS[name], { headers: headers({ "Content-Type": TYPES[ext], "Cache-Control": "public, max-age=600" }) });
   }
 
-  const m = url.pathname.match(/^\/r\/([^/]+)(?:\/(info|report|video))?\/?$/);
+  const m = url.pathname.match(/^\/r\/([^/]+)(?:\/(info|report|video|accept))?\/?$/);
   if (!m) {
     if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
     return page(404, "Nothing here", "Spectra reports open from the link you were sent.");
@@ -148,11 +183,22 @@ async function handle(request, env) {
       allow_download: !!share.allow_download,
       recipient: share.recipient || null,
       ref: token.slice(0, 6),
+      accepted: hasAccepted(request, token),
     });
   }
+  if (part === "accept") {
+    if (!isAccept) return json(405, { error: "Method not allowed" });
+    return accept(env, token, share);
+  }
+  // nothing is served until the customer has agreed to the confidentiality terms
+  if (!hasAccepted(request, token)) return json(403, { error: "Agree to the terms first" });
   if (part === "report") {
     const obj = await env.BUCKET.get(`reports/${token}.json`);
     if (!obj) return json(404, { error: "Report not found" });
+    const views = await loadViews(env, token);
+    views.views = (views.views || 0) + 1;
+    views.last_viewed_at = Math.floor(Date.now() / 1000);
+    await saveViews(env, token, views);
     return new Response(obj.body, { headers: headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }) });
   }
   if (!share.has_video) return json(404, { error: "No video for this report" });
@@ -168,7 +214,7 @@ export async function cleanup(env, now = Date.now() / 1000) {
       let expires = Number(obj.customMetadata?.expires_at);
       if (!expires) expires = (await loadShare(env, token))?.expires_at ?? 0;
       if (expires && now >= expires) {
-        await env.BUCKET.delete([`shares/${token}.json`, `reports/${token}.json`, `videos/${token}.mp4`]);
+        await env.BUCKET.delete([`shares/${token}.json`, `reports/${token}.json`, `videos/${token}.mp4`, `views/${token}.json`]);
         removed++;
       }
     }
