@@ -254,6 +254,21 @@ The same dialog lists every link for that analysis, with **Change expiry** and *
 
 Keys stay in Colab Secrets and GitHub Secrets only; never paste them into the notebook or commit them.
 
+## Customer uploads
+
+Customers send files at **https://spectra-upload.vercel.app** (folder `portal/`, deployed by Vercel).
+They need an upload code you create in Spectra: *Customer uploads → Upload codes* (who it's for, days
+valid, number of files, max size). **Copy message for the customer** gives a ready-to-send text with the link.
+
+* The site has no keys. Files stream through the `spectra-view` Worker (`cloudflare/src/intake.js`) into
+  the private R2 bucket in 32 MB pieces, so large videos and weak connections work.
+* Only video and audio get in: the extension, the declared type and the file's first bytes are checked;
+  anything else is refused and doesn't use up the code. Only the upload site's address may send files.
+* Uploads appear in Spectra's **Customer uploads** inbox with the customer's name, email, language,
+  speaker count and notes. **Analyze** downloads the file and runs it with their language and speakers.
+* Files are deleted automatically 14 days after upload (`INTAKE_RETENTION_DAYS`), or with **Delete file**.
+* Colab secret `PORTAL_URL` = `https://spectra-upload.vercel.app` makes codes come with a link.
+
 ## Use it online for free (Google Colab)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ahmeds168/video-sentiment-analyzer/blob/main/spectra_colab.ipynb)
