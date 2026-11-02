@@ -109,7 +109,8 @@ class ShareStore:
 
     # ---------------------------------------------------------------- actions
     def create(self, report: dict, media_path: Path | None, minutes: int, include_video: bool,
-               allow_download: bool, title: str | None, job_id: str | None) -> dict:
+               allow_download: bool, title: str | None, job_id: str | None,
+               recipient: str | None = None) -> dict:
         if not self.enabled:
             raise RuntimeError("Sharing is not set up: missing " + ", ".join(self.missing()))
         minutes = int(minutes)
@@ -121,7 +122,9 @@ class ShareStore:
         token = secrets.token_urlsafe(24)       # 32 characters, 192 bits: not guessable
         now = int(time.time())
         title = (title or (report.get("meta") or {}).get("filename") or "Analysis report").strip()[:120]
-        record = {"token": token, "title": title, "created_at": now, "expires_at": now + minutes * 60,
+        recipient = " ".join((recipient or "").split())[:80] or None
+        record = {"token": token, "title": title, "recipient": recipient,
+                  "created_at": now, "expires_at": now + minutes * 60,
                   "has_video": bool(include_video), "allow_download": bool(allow_download), "job_id": job_id,
                   "risk_score": (report.get("overall") or {}).get("risk_score"),
                   "risk_level": (report.get("overall") or {}).get("risk_level")}
@@ -235,6 +238,7 @@ class ShareStore:
         if status == "ready" and rec["expires_at"] <= now:
             status = "expired"
         return {"token": rec["token"], "url": self.url(rec["token"]), "title": rec.get("title"),
+                "recipient": rec.get("recipient"),
                 "created_at": rec["created_at"], "expires_at": rec["expires_at"], "status": status,
                 "stage": rec.get("stage"), "error": rec.get("error"), "has_video": rec.get("has_video", False),
                 "allow_download": rec.get("allow_download", False), "job_id": rec.get("job_id"),

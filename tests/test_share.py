@@ -55,7 +55,8 @@ def _wait(client, token):
 def test_share_lifecycle(client, r2, media):  # noqa: F811
     job_id, job = _analyse(client, media)
     assert client.get("/api/shares/config").json()["enabled"]
-    r = client.post("/api/shares", json={"job_id": job_id, "expires_in_minutes": 120, "title": "Client A — interview"})
+    r = client.post("/api/shares", json={"job_id": job_id, "expires_in_minutes": 120, "title": "Client A — interview",
+                                         "recipient": "  Ali   Khan "})
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     assert len(token) == 32 and r.json()["url"] == f"https://spectra-view.example.workers.dev/r/{token}"
@@ -66,6 +67,7 @@ def test_share_lifecycle(client, r2, media):  # noqa: F811
     # bucket holds the record, a customer copy of the report, and a browser-playable video
     rec = json.loads(r2.objects[f"shares/{token}.json"]["body"])
     assert rec["title"] == "Client A — interview" and rec["has_video"] and not rec["allow_download"]
+    assert rec["recipient"] == "Ali Khan" and s["recipient"] == "Ali Khan"
     assert r2.objects[f"shares/{token}.json"]["meta"]["expires_at"] == str(rec["expires_at"])
     assert r2.objects[f"videos/{token}.mp4"]["type"] == "video/mp4"
     assert r2.objects[f"videos/{token}.mp4"]["body"][4:8] == b"ftyp"

@@ -19,6 +19,8 @@ const SECURITY = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Cross-Origin-Resource-Policy": "same-origin",   // other sites can't embed the video or data
+  "Cross-Origin-Opener-Policy": "same-origin",
 };
 const CSP = [
   "default-src 'none'",
@@ -75,7 +77,7 @@ async function serveVideo(request, env, token) {
   }
   if (!obj) return json(404, { error: "No video for this report" });
 
-  const h = headers({ "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=300", "ETag": obj.httpEtag });
+  const h = headers({ "Accept-Ranges": "bytes", "Cache-Control": "private, no-store", "ETag": obj.httpEtag });
   obj.writeHttpMetadata(h);
   if (!h.has("Content-Type")) h.set("Content-Type", "video/mp4");
   let status = 200, length = obj.size;
@@ -124,6 +126,14 @@ async function handle(request, env) {
       : page(410, "This link has expired", "Ask the person who sent it for a new link.");
   }
 
+  // The report data and the video are only for the viewer page itself. Modern browsers mark every
+  // request with Sec-Fetch-Site; opening /report or /video directly (or from another site) is refused.
+  // Browsers too old to send the header are still served, so nobody is locked out.
+  const site = request.headers.get("sec-fetch-site");
+  if (part && site && site !== "same-origin") {
+    return json(403, { error: "Open the report from its link" });
+  }
+
   if (!part) {
     return new Response(ASSETS["viewer.html"], {
       headers: headers({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": CSP }),
@@ -136,6 +146,8 @@ async function handle(request, env) {
       expires_at: share.expires_at,
       has_video: !!share.has_video,
       allow_download: !!share.allow_download,
+      recipient: share.recipient || null,
+      ref: token.slice(0, 6),
     });
   }
   if (part === "report") {

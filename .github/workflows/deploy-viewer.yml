@@ -47,6 +47,13 @@ jobs:
         if: steps.cfg.outputs.skip != 'true'
         run: python3 cloudflare/build.py
 
+      - name: Obfuscate and minify the viewer code
+        if: steps.cfg.outputs.skip != 'true'
+        working-directory: cloudflare
+        run: |
+          npm i --no-save --no-audit --no-fund javascript-obfuscator@4.1.1
+          node protect.mjs
+
       - name: Create the R2 bucket (first run only)
         if: steps.cfg.outputs.skip != 'true'
         continue-on-error: true   # fails harmlessly when the bucket already exists

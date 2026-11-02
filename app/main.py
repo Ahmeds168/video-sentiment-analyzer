@@ -33,6 +33,7 @@ class ShareIn(BaseModel):
     include_video: bool = True
     allow_download: bool = False
     title: str | None = Field(None, max_length=120)
+    recipient: str | None = Field(None, max_length=80)     # watermarked on every screen of the shared view
 
 
 class ExtendIn(BaseModel):
@@ -197,7 +198,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
             raise HTTPException(400, "That isn't a Spectra report")
         try:
             return shares.create(report, media, body.expires_in_minutes, body.include_video,
-                                 body.allow_download, body.title, body.job_id)
+                                 body.allow_download, body.title, body.job_id, body.recipient)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 

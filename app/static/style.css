@@ -24,6 +24,16 @@ h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.15; margin: 0 0 10px; let
 h2 { font-size: 19px; margin: 32px 0 4px; } h3 { font-size: 15px; margin: 0 0 12px; }
 
 [hidden] { display: none !important; }
+/* customer viewer: no selecting, dragging or printing; watermark over everything */
+body[data-readonly="1"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body[data-readonly="1"] img, body[data-readonly="1"] video { -webkit-user-drag: none; pointer-events: auto; }
+#wm { position: fixed; inset: 0; pointer-events: none; z-index: 40; background-repeat: repeat; }
+body[data-readonly="1"] .spk-name::after { display: none; }
+body[data-readonly="1"] .spk-name { cursor: default; }
+@media print {
+  body[data-readonly="1"] > * { display: none !important; }
+  body[data-readonly="1"]::after { content: "Printing this report is not permitted."; display: block; padding: 40px; font: 16px sans-serif; }
+}
 .top { border-bottom: 1px solid var(--border); background: var(--surface); }
 .top-inner { display: flex; justify-content: space-between; align-items: center; height: 56px; }
 .brand { font-weight: 700; display: flex; align-items: center; gap: 10px; }

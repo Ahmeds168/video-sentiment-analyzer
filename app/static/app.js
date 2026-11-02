@@ -188,7 +188,7 @@ $("#share-form").addEventListener("submit", async (e) => {
   const minutes = Math.round(+$("#sh-n").value * +$("#sh-unit").value);
   if (!(minutes >= 5)) return;
   const body = { expires_in_minutes: minutes, include_video: $("#sh-video").checked, allow_download: $("#sh-dl").checked,
-                 title: $("#sh-title").value.trim() || null };
+                 title: $("#sh-title").value.trim() || null, recipient: $("#sh-recipient").value.trim() || null };
   if (currentJob && !fromFile) body.job_id = currentJob; else body.report = report;
   $("#sh-create").disabled = true;
   try {
@@ -228,7 +228,7 @@ async function loadShares(highlight) {
       const state = s.status === "ready" ? `Works until ${fmtDate(s.expires_at)}` : s.status === "expired" ? `Expired ${fmtDate(s.expires_at)}`
         : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
       return `<div class="sh-item ${s.status}${s.token === highlight ? " new" : ""}" data-token="${esc(s.token)}">
-        <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
+        <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.recipient ? ` · for ${esc(s.recipient)}` : ""}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
         ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
         <div class="acts">
           ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}

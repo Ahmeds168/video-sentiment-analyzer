@@ -227,6 +227,22 @@ you ──▶ Spectra (Colab) ── "Share with customer" ──uploads──�
 
    Run cell 2 again; it prints `Customer share links: on`.
 
+### Protection against copying
+
+No web page can stop a screenshot or a phone camera, so the viewer combines deterrence with tracing:
+
+* **Watermark:** every screen carries a faint, repeating "For <customer> · <link id> · <date>" stamp
+  (set *Customer name for the watermark* when sharing). A leaked screenshot shows whose link it came from.
+  Deleting the watermark in the browser's developer tools puts it straight back.
+* **No casual copying:** text selection, copy, right-click, drag, save (Ctrl/Cmd+S), view-source and
+  print are blocked; printing produces only a notice. The video has no download button, picture-in-picture
+  or casting.
+* **Data only through the page:** the report data and the video refuse requests that don't come from the
+  viewer page itself (opening them directly or embedding them elsewhere gets 403), and are never cached.
+* **Code can't be lifted:** at deploy time the viewer's JavaScript is merged, obfuscated and minified
+  (`cloudflare/protect.mjs`); the readable source stays in this private repo.
+* **Legal notice:** the page states it is confidential and prepared for the named customer.
+
 ### Sharing a report
 
 Open an analysis → **Share with customer** → set the title, how long the link works (hours or days),
