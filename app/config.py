@@ -86,6 +86,8 @@ class Settings:
     r2_secret_access_key: str | None = field(default_factory=lambda: os.getenv("VSA_R2_SECRET_ACCESS_KEY") or None)
     r2_bucket: str = field(default_factory=lambda: _env("R2_BUCKET", "spectra-reports"))
     share_base_url: str | None = field(default_factory=lambda: (os.getenv("VSA_SHARE_BASE_URL") or "").rstrip("/") or None)
+    # customer upload website (portal/ on Vercel); used to build upload links for codes
+    portal_url: str | None = field(default_factory=lambda: (os.getenv("VSA_PORTAL_URL") or "").rstrip("/") or None)
     # research (default) = most accurate models; commercial = only models whose licences allow paid use
     license_profile: str = field(default_factory=lambda: _env("LICENSE_PROFILE", "research"))
     enable_audio: bool = field(default_factory=lambda: _flag("ENABLE_AUDIO", True))         # prosody + voice models

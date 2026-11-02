@@ -1,0 +1,300 @@
+// Customer uploads ("intake") for Spectra.
+//
+// The upload website (portal/, on Vercel) has no keys and no storage of its own. It sends each file to
+// this Worker in fixed-size pieces, and the Worker writes them straight into the private R2 bucket as
+// one multipart object. Nothing gets in without a valid upload code, and only video and audio is
+// accepted: the extension, the declared type and the file's own first bytes are all checked.
+//
+//   POST /u/check               { code }                              -> who the code is for, limits
+//   POST /u/start               { code, file, language, speakers, notes, contact, consent } -> upload id
+//   PUT  /u/part/{id}/{n}       the n-th piece (header X-Upload-Code)  -> { etag }
+//   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
+//   POST /u/abort/{id}          { code }
+//
+// Bucket layout (all private; Spectra reads and manages it with its R2 key):
+//   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
+//   intake/pending/{id}.json          an upload in progress
+//   intake/submissions/{id}.json      a finished upload waiting in Spectra's inbox
+//   intake/files/{id}/{name}          the file itself
+
+export const PART_SIZE = 32 * 1024 * 1024;          // every piece but the last is exactly this size
+const MAX_FILE_MB_CAP = 4096;                         // hard ceiling, whatever a code allows
+const PENDING_HOURS = 24;                             // unfinished uploads are cleaned up after this
+
+export const MEDIA_TYPES = {
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+  ".webm": "video/webm", ".avi": "video/x-msvideo", ".mpeg": "video/mpeg", ".mpg": "video/mpeg",
+  ".3gp": "video/3gpp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac",
+};
+const LANGUAGES = new Set(["auto", "ur", "pa", "hi", "en", "sd", "ps", "ar", "fa", "bn"]);
+
+const ID_RE = /^[a-f0-9]{24}$/;
+const CODE_RE = /^SPC-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/;
+
+export function normaliseCode(raw) {
+  const s = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const body = s.startsWith("SPC") ? s.slice(3) : s;
+  if (body.length !== 10) return null;
+  const code = `SPC-${body.slice(0, 5)}-${body.slice(5)}`;
+  return CODE_RE.test(code) ? code : null;
+}
+
+export function extOf(name) {
+  const m = String(name || "").toLowerCase().match(/\.[a-z0-9]{2,5}$/);
+  return m ? m[0] : "";
+}
+
+export function safeName(name, ext) {
+  const base = String(name || "file").replace(/\.[^.]*$/, "").normalize("NFKD")
+    .replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80) || "file";
+  return base + ext;
+}
+
+// The first bytes of every real video or audio container. Anything else (a renamed document,
+// an executable, an image) fails here even if its name ends in .mp4.
+export function looksLikeMedia(b) {
+  if (!b || b.length < 12) return false;
+  const at = (i, s) => [...s].every((c, j) => b[i + j] === c.charCodeAt(0));
+  if (at(4, "ftyp") || at(4, "moov") || at(4, "mdat") || at(4, "wide") || at(4, "free") || at(4, "skip")) return true; // MP4, MOV, M4A, 3GP
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return true;    // MKV, WebM
+  if (at(0, "RIFF") && (at(8, "AVI ") || at(8, "WAVE"))) return true;                   // AVI, WAV
+  if (at(0, "ID3")) return true;                                                         // MP3 with tags
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return true;                              // MP3 / AAC frame
+  if (at(0, "OggS") || at(0, "fLaC")) return true;                                       // OGG, FLAC
+  if (b[0] === 0 && b[1] === 0 && b[2] === 1 && (b[3] === 0xba || b[3] === 0xb3)) return true; // MPEG
+  return false;
+}
+
+function newId() {
+  const a = new Uint8Array(12);
+  crypto.getRandomValues(a);
+  return [...a].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function allowedOrigin(request, env) {
+  const origin = request.headers.get("origin") || "";
+  const list = String(env.PORTAL_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return list.includes(origin) ? origin : null;
+}
+
+function cors(origin) {
+  return origin ? {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Upload-Code",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+  } : { "Vary": "Origin" };
+}
+
+function reply(status, body, origin) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "cross-origin",
+      ...cors(origin),
+    },
+  });
+}
+
+async function getJSON(env, key) {
+  const obj = await env.BUCKET.get(key);
+  if (!obj) return null;
+  try { return await obj.json(); } catch { return null; }
+}
+
+async function putJSON(env, key, value) {
+  await env.BUCKET.put(key, JSON.stringify(value), { httpMetadata: { contentType: "application/json" } });
+}
+
+async function readBody(request) {
+  const len = Number(request.headers.get("content-length") || 0);
+  if (len > 20000) return null;
+  try { return await request.json(); } catch { return null; }
+}
+
+// A code is usable when it exists, isn't revoked or expired, and has files left.
+async function loadCode(env, raw, now = Date.now() / 1000) {
+  const code = normaliseCode(raw);
+  if (!code) return { error: "That upload code isn't valid. Check it and try again." };
+  const rec = await getJSON(env, `intake/codes/${code}.json`);
+  if (!rec || rec.revoked) return { error: "That upload code isn't valid. Check it and try again." };
+  if (now >= rec.expires_at) return { error: "That upload code has expired. Ask for a new one." };
+  if ((rec.used_files || 0) >= rec.max_files) return { error: "This upload code has no uploads left. Ask for a new one." };
+  return { code, rec };
+}
+
+const limits = (rec) => ({
+  client: rec.client,
+  files_left: rec.max_files - (rec.used_files || 0),
+  max_mb: Math.min(rec.max_mb || 2048, MAX_FILE_MB_CAP),
+  expires_at: rec.expires_at,
+});
+
+function clean(s, n) {
+  return String(s || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+}
+
+async function start(request, env, origin) {
+  const body = await readBody(request);
+  if (!body) return reply(400, { error: "Bad request" }, origin);
+  const found = await loadCode(env, body.code);
+  if (found.error) return reply(403, { error: found.error }, origin);
+  const { code, rec } = found;
+  const lim = limits(rec);
+
+  const file = body.file || {};
+  const ext = extOf(file.name);
+  const size = Number(file.size);
+  if (!MEDIA_TYPES[ext]) return reply(415, { error: "Only video and audio files can be uploaded." }, origin);
+  const declared = String(file.type || "");
+  if (declared && !/^(video|audio)\//.test(declared) && declared !== "application/octet-stream") {
+    return reply(415, { error: "Only video and audio files can be uploaded." }, origin);
+  }
+  if (!Number.isFinite(size) || size <= 0) return reply(400, { error: "That file is empty." }, origin);
+  if (size > lim.max_mb * 1024 * 1024) return reply(413, { error: `Files can be up to ${lim.max_mb} MB.` }, origin);
+  if (body.consent !== true) return reply(400, { error: "Please confirm you have the right to send these files." }, origin);
+  const contact = body.contact || {};
+  const email = clean(contact.email, 200);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: "Please enter a valid email address." }, origin);
+
+  const id = newId();
+  const name = safeName(file.name, ext);
+  const key = `intake/files/${id}/${name}`;
+  const mpu = await env.BUCKET.createMultipartUpload(key, {
+    httpMetadata: { contentType: MEDIA_TYPES[ext] },
+    customMetadata: { code, id },
+  });
+  const pending = {
+    id, code, client: rec.client, key, upload_id: mpu.uploadId,
+    filename: clean(file.name, 200), size, ext, part_size: PART_SIZE, parts: Math.ceil(size / PART_SIZE),
+    language: LANGUAGES.has(body.language) ? body.language : "auto",
+    speakers: Math.max(0, Math.min(10, Number(body.speakers) || 0)),
+    notes: clean(body.notes, 2000),
+    contact: { name: clean(contact.name, 120), email, organisation: clean(contact.organisation, 160) },
+    created_at: Math.floor(Date.now() / 1000),
+  };
+  await putJSON(env, `intake/pending/${id}.json`, pending);
+  return reply(200, { id, part_size: PART_SIZE, parts: pending.parts }, origin);
+}
+
+async function loadPending(env, id, rawCode) {
+  if (!ID_RE.test(id || "")) return null;
+  const p = await getJSON(env, `intake/pending/${id}.json`);
+  if (!p || p.code !== normaliseCode(rawCode)) return null;
+  return p;
+}
+
+async function uploadPart(request, env, origin, id, n) {
+  const p = await loadPending(env, id, request.headers.get("x-upload-code"));
+  if (!p) return reply(404, { error: "Upload not found. Start again." }, origin);
+  const part = Number(n);
+  if (!Number.isInteger(part) || part < 1 || part > p.parts) return reply(400, { error: "Bad part number" }, origin);
+  const expected = part < p.parts ? p.part_size : p.size - p.part_size * (p.parts - 1);
+  const len = Number(request.headers.get("content-length"));
+  if (len !== expected || !request.body) return reply(400, { error: "Unexpected piece size" }, origin);
+  const mpu = env.BUCKET.resumeMultipartUpload(p.key, p.upload_id);
+  const done = await mpu.uploadPart(part, request.body);
+  return reply(200, { n: part, etag: done.etag }, origin);
+}
+
+async function complete(request, env, origin, id) {
+  const body = await readBody(request);
+  const p = body && await loadPending(env, id, body.code);
+  if (!p) return reply(404, { error: "Upload not found. Start again." }, origin);
+  const parts = (Array.isArray(body.parts) ? body.parts : [])
+    .map((x) => ({ partNumber: Number(x.n), etag: String(x.etag || "") }))
+    .sort((a, b) => a.partNumber - b.partNumber);
+  if (parts.length !== p.parts || parts.some((x, i) => x.partNumber !== i + 1 || !x.etag)) {
+    return reply(400, { error: "Some pieces are missing. Try the upload again." }, origin);
+  }
+  const mpu = env.BUCKET.resumeMultipartUpload(p.key, p.upload_id);
+  let obj;
+  try {
+    obj = await mpu.complete(parts);
+  } catch {
+    return reply(400, { error: "The upload couldn't be put together. Try again." }, origin);
+  }
+  const reject = async (status, error) => {
+    await env.BUCKET.delete([p.key, `intake/pending/${id}.json`]);
+    return reply(status, { error }, origin);
+  };
+  if (obj.size !== p.size) return reject(400, "The file arrived incomplete. Try again.");
+  const head = await env.BUCKET.get(p.key, { range: { offset: 0, length: 64 } });
+  const bytes = head ? new Uint8Array(await head.arrayBuffer()) : null;
+  if (!looksLikeMedia(bytes)) return reject(415, "This doesn't look like a video or audio file, so it wasn't accepted.");
+
+  // count the upload against the code (re-check: the code may have been used up meanwhile)
+  const found = await loadCode(env, p.code);
+  if (found.error) return reject(403, found.error);
+  const rec = found.rec;
+  rec.used_files = (rec.used_files || 0) + 1;
+  rec.used_bytes = (rec.used_bytes || 0) + p.size;
+  await putJSON(env, `intake/codes/${p.code}.json`, rec);
+
+  const { upload_id, part_size, parts: _n, ...keep } = p;
+  const submission = { ...keep, status: "new", uploaded_at: Math.floor(Date.now() / 1000) };
+  await putJSON(env, `intake/submissions/${id}.json`, submission);
+  await env.BUCKET.delete(`intake/pending/${id}.json`);
+  return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: rec.max_files - rec.used_files }, origin);
+}
+
+async function abort(request, env, origin, id) {
+  const body = await readBody(request);
+  const p = body && await loadPending(env, id, body.code);
+  if (!p) return reply(200, { aborted: false }, origin);
+  try { await env.BUCKET.resumeMultipartUpload(p.key, p.upload_id).abort(); } catch {}
+  await env.BUCKET.delete(`intake/pending/${id}.json`);
+  return reply(200, { aborted: true }, origin);
+}
+
+export async function handleIntake(request, env, url) {
+  const origin = allowedOrigin(request, env);
+  if (!origin) return reply(403, { error: "Uploads are only accepted from the upload website." }, null);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+
+  const path = url.pathname;
+  if (request.method === "POST" && path === "/u/check") {
+    const body = await readBody(request);
+    const found = await loadCode(env, body?.code);
+    if (found.error) return reply(403, { error: found.error }, origin);
+    return reply(200, { code: found.code, ...limits(found.rec), part_size: PART_SIZE, types: Object.keys(MEDIA_TYPES) }, origin);
+  }
+  if (request.method === "POST" && path === "/u/start") return start(request, env, origin);
+  let m = path.match(/^\/u\/part\/([a-f0-9]{24})\/(\d{1,4})$/);
+  if (request.method === "PUT" && m) return uploadPart(request, env, origin, m[1], m[2]);
+  m = path.match(/^\/u\/complete\/([a-f0-9]{24})$/);
+  if (request.method === "POST" && m) return complete(request, env, origin, m[1]);
+  m = path.match(/^\/u\/abort\/([a-f0-9]{24})$/);
+  if (request.method === "POST" && m) return abort(request, env, origin, m[1]);
+  return reply(404, { error: "Not found" }, origin);
+}
+
+// Hourly: drop unfinished uploads, and customer files older than the retention period.
+export async function cleanupIntake(env, now = Date.now() / 1000) {
+  const days = Number(env.INTAKE_RETENTION_DAYS || 14);
+  let removed = 0;
+  for (const [prefix, maxAge, finish] of [
+    ["intake/pending/", PENDING_HOURS * 3600, async (rec, key) => {
+      try { await env.BUCKET.resumeMultipartUpload(rec.key, rec.upload_id).abort(); } catch {}
+      await env.BUCKET.delete(key);
+    }],
+    ["intake/submissions/", days * 86400, async (rec, key) => {
+      await env.BUCKET.delete([rec.key, key]);
+    }],
+  ]) {
+    let cursor;
+    do {
+      const list = await env.BUCKET.list({ prefix, cursor });
+      for (const o of list.objects) {
+        const rec = await getJSON(env, o.key);
+        const t = rec?.uploaded_at || rec?.created_at || 0;
+        if (rec && now - t >= maxAge) { await finish(rec, o.key); removed++; }
+      }
+      cursor = list.truncated ? list.cursor : undefined;
+    } while (cursor);
+  }
+  return removed;
+}

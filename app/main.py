@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from .config import get_settings, load_taxonomy, load_visual_config
 from .jobs import JobManager
 from .share import ShareStore, TOKEN_RE
+from .intake import CODE_RE as INTAKE_CODE_RE, IntakeStore
 
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
                ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
@@ -34,6 +35,17 @@ class ShareIn(BaseModel):
     allow_download: bool = False
     title: str | None = Field(None, max_length=120)
     recipient: str | None = Field(None, max_length=80)     # watermarked on every screen of the shared view
+
+
+class CodeIn(BaseModel):
+    client: str = Field(..., min_length=1, max_length=80)
+    days: float = Field(7, gt=0, le=90)
+    max_files: int = Field(5, ge=1, le=50)
+    max_mb: int = Field(2048, ge=1, le=4096)
+
+
+class AnalyzeUploadIn(BaseModel):
+    mode: str = "thorough"
 
 
 class ExtendIn(BaseModel):
@@ -61,6 +73,8 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
     app.state.jobs = jobs
     shares = ShareStore(settings, client=share_client)
     app.state.shares = shares
+    intake = IntakeStore(settings, shares)
+    app.state.intake = intake
 
     if settings.password:
         expected = settings.password.encode()
@@ -230,6 +244,70 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
             raise HTTPException(404, "Link not found")
         shares.revoke(token)
         return {"revoked": token}
+
+    # ---------------------------------------------------------- customer uploads
+    def _need_intake():
+        if not intake.enabled:
+            raise HTTPException(503, "Customer uploads aren't set up yet. Missing: " + ", ".join(intake.missing()))
+
+    @app.get("/api/intake/config")
+    def intake_config():
+        return {"enabled": intake.enabled, "missing": intake.missing(), "portal_url": settings.portal_url}
+
+    @app.get("/api/intake/codes")
+    def intake_codes():
+        _need_intake()
+        return {"codes": intake.list_codes()}
+
+    @app.post("/api/intake/codes")
+    def intake_new_code(body: CodeIn):
+        """An upload code for one customer: who it is for, how long it works, how many files."""
+        _need_intake()
+        try:
+            return intake.create_code(body.client, body.days, body.max_files, body.max_mb)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.delete("/api/intake/codes/{code}")
+    def intake_revoke_code(code: str):
+        _need_intake()
+        if not INTAKE_CODE_RE.fullmatch(code) or not intake.revoke_code(code):
+            raise HTTPException(404, "Code not found")
+        return {"revoked": code}
+
+    @app.get("/api/intake/submissions")
+    def intake_submissions():
+        """Files customers have uploaded, with the state of their analysis."""
+        _need_intake()
+        rows = intake.list_submissions()
+        for r in rows:
+            job = jobs.get(r["job_id"]) if r.get("job_id") else None
+            if job is not None:
+                r["job_status"] = job.status
+        return {"submissions": rows}
+
+    @app.post("/api/intake/submissions/{sub_id}/analyze")
+    def intake_analyze(sub_id: str, body: AnalyzeUploadIn):
+        _need_intake()
+        if body.mode not in ("thorough", "fast"):
+            raise HTTPException(400, "mode must be 'thorough' or 'fast'")
+        rec = intake.get(sub_id)
+        if rec is None:
+            raise HTTPException(404, "Upload not found")
+        language = rec.get("language") if rec.get("language") not in (None, "", "auto") else None
+        job = jobs.submit(None, f"{rec.get('client') or 'Customer'} — {rec.get('filename') or 'upload'}",
+                          body.mode, rec.get("speakers") or None, language,
+                          fetch=lambda: intake.download(sub_id, settings.upload_dir),
+                          source={"intake": sub_id, "client": rec.get("client")})
+        intake.mark(sub_id, status="analysing", job_id=job.id)
+        return {"job_id": job.id}
+
+    @app.delete("/api/intake/submissions/{sub_id}")
+    def intake_delete(sub_id: str):
+        _need_intake()
+        if not intake.delete(sub_id):
+            raise HTTPException(404, "Upload not found")
+        return {"deleted": sub_id}
 
     @app.post("/api/analyze-text")
     def analyze_text(body: TextIn):

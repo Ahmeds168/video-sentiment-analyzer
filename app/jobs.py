@@ -27,6 +27,8 @@ class Job:
     result: dict | None = None
     created: float = field(default_factory=time.time)
     finished: float | None = None
+    fetch: object | None = field(default=None, repr=False)   # callable that downloads the media first
+    source: dict | None = None                                # e.g. {"intake": id} for a customer upload
 
     def public(self, include_result: bool = True) -> dict:
         d = {"id": self.id, "filename": self.filename, "mode": self.mode, "num_speakers": self.num_speakers,
@@ -55,10 +57,12 @@ class JobManager:
                 self._analyzer = self._factory()
             return self._analyzer
 
-    def submit(self, path: Path, filename: str, mode: str, num_speakers: int | None = None,
-               language: str | None = None) -> Job:
+    def submit(self, path: Path | None, filename: str, mode: str, num_speakers: int | None = None,
+               language: str | None = None, fetch=None, source: dict | None = None) -> Job:
+        """fetch: optional callable returning the media path, run on the worker before analysis
+        (customer uploads are downloaded from R2 there, so the request returns at once)."""
         job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode, num_speakers=num_speakers,
-                  language=language)
+                  language=language, fetch=fetch, source=source)
         with self._lock:
             self._jobs[job.id] = job
         self._pool.submit(self._run, job)
@@ -133,14 +137,22 @@ class JobManager:
                 last["stage"] = base
                 print(f"[job {job.id}] {job.progress * 100:5.1f}%  {base}", flush=True)
 
-        job.status, job.stage = "running", "Loading models (first run downloads them)"
+        job.status = "running"
         try:
+            if job.fetch is not None:
+                job.stage = "Downloading the customer's file"
+                print(f"[job {job.id}] downloading customer upload", flush=True)
+                job.path = Path(job.fetch())
+                job.progress = 0.02
+            job.stage = "Loading models (first run downloads them)"
             with self.model_lock:
                 result = self.analyzer.analyze(job.path, mode=job.mode, filename=job.filename,
                                                progress=progress, num_speakers=job.num_speakers,
                                                language=job.language)
             result["meta"]["job_id"] = job.id
             result["meta"]["stored_path"] = str(job.path)
+            if job.source:
+                result["meta"]["source_upload"] = job.source
             (self.s.results_dir / f"{job.id}.json").write_text(json.dumps(result), encoding="utf-8")
             job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
             print(f"[job {job.id}] done in {result['meta'].get('processing_seconds', '?')}s", flush=True)

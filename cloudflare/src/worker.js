@@ -12,6 +12,7 @@
 //
 // A cron trigger deletes expired shares and their files from the bucket.
 import { ASSETS } from "./assets.js";
+import { handleIntake, cleanupIntake } from "./intake.js";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 const SECURITY = {
@@ -134,6 +135,7 @@ async function serveVideo(request, env, token) {
 
 async function handle(request, env) {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/u/")) return handleIntake(request, env, url);   // customer uploads (intake.js)
   const isAccept = request.method === "POST" && /^\/r\/[^/]+\/accept\/?$/.test(url.pathname);
   if (request.method !== "GET" && request.method !== "HEAD" && !isAccept) return json(405, { error: "Method not allowed" });
 
@@ -234,5 +236,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(cleanup(env).then((n) => console.log(`removed ${n} expired share(s)`)));
+    ctx.waitUntil(cleanupIntake(env).then((n) => console.log(`removed ${n} old upload(s)`)));
   },
 };

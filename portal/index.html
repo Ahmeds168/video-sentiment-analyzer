@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Secure upload · Spectra</title>
+  <meta name="description" content="Send video or audio to Spectra for analysis. Upload code required.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/upload.css">
+  <script src="/upload.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Spectra</div>
+    <span class="muted small lock">Secure upload</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card hero up-hero">
+    <h1>Send your files for analysis</h1>
+    <p class="muted">Upload the video or audio you'd like analysed. Files go straight into private, encrypted storage, are used only for your analysis, and are deleted afterwards. You'll need the upload code you were given.</p>
+
+    <!-- step 1: the code -->
+    <form id="code-form" class="up-step" autocomplete="off">
+      <label class="up-label" for="code">Upload code</label>
+      <div class="row">
+        <input id="code" class="up-input mono" type="text" placeholder="SPC-XXXXX-XXXXX" maxlength="20" required
+               autocapitalize="characters" spellcheck="false">
+        <button id="code-go" class="btn primary" type="submit">Continue</button>
+      </div>
+      <p id="code-msg" class="small" role="status"></p>
+    </form>
+
+    <!-- step 2: details and files -->
+    <form id="up-form" class="up-step" hidden novalidate>
+      <div id="welcome" class="note"></div>
+
+      <div class="up-grid">
+        <label class="up-label">Your name<input id="name" class="up-input" type="text" maxlength="120" autocomplete="name"></label>
+        <label class="up-label">Email *<input id="email" class="up-input" type="email" maxlength="200" required autocomplete="email" placeholder="Your report link is sent here"></label>
+        <label class="up-label">Organisation<input id="org" class="up-input" type="text" maxlength="160" autocomplete="organization"></label>
+      </div>
+
+      <label id="drop" class="drop" tabindex="0">
+        <input id="files" type="file" multiple hidden
+               accept=".mp4,.m4v,.mov,.mkv,.webm,.avi,.mpeg,.mpg,.3gp,.mp3,.wav,.m4a,.ogg,.flac,.aac,video/*,audio/*">
+        <span class="drop-icon" aria-hidden="true">⬆</span>
+        <span><strong>Choose files</strong> or drag them here</span>
+        <span id="drop-hint" class="muted small">Video: MP4, MOV, MKV, WEBM, AVI, MPEG, 3GP · Audio: MP3, WAV, M4A, OGG, FLAC, AAC</span>
+      </label>
+      <div id="file-list" class="up-files"></div>
+
+      <div class="row">
+        <label class="spk-pick">Language spoken
+          <select id="lang">
+            <option value="ur" selected>Urdu</option><option value="pa">Punjabi</option><option value="en">English</option>
+            <option value="hi">Hindi</option><option value="sd">Sindhi</option><option value="ps">Pashto</option>
+            <option value="ar">Arabic</option><option value="fa">Persian</option><option value="bn">Bengali</option>
+            <option value="auto">Not sure / mixed</option>
+          </select>
+        </label>
+        <label class="spk-pick">Number of speakers
+          <select id="spk">
+            <option value="0">Not sure</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="up-label"><span>Notes <span class="muted small">(optional: what to look at, timestamps, context)</span></span>
+        <textarea id="notes" class="up-input" rows="3" maxlength="2000"></textarea>
+      </label>
+
+      <label class="up-check"><input id="c-rights" type="checkbox"> I own these files or have permission to send them, including from the people who appear in them where the law requires it.</label>
+      <label class="up-check"><input id="c-terms" type="checkbox"> I agree to the service and confidentiality terms agreed with the provider, and understand the results are machine-learning estimates for human review.</label>
+
+      <div class="row">
+        <button id="up-go" class="btn primary" type="submit" disabled>Upload</button>
+        <button id="up-cancel" class="btn ghost" type="button" hidden>Cancel</button>
+      </div>
+      <p id="up-msg" class="small" role="status"></p>
+    </form>
+
+    <!-- step 3: done -->
+    <section id="done" class="up-step" hidden>
+      <div class="note good-note"><strong>Thank you, your files arrived safely.</strong> You'll receive a private link to your report by email when the analysis is ready.</div>
+      <ul id="done-list" class="up-done"></ul>
+      <button id="more" class="btn" type="button" hidden>Upload more files</button>
+    </section>
+  </section>
+
+  <section class="card up-info">
+    <div>
+      <h3>What you can send</h3>
+      <p class="muted small">Video or audio of people speaking, in Urdu, Punjabi, English and other South Asian languages. Other kinds of files are refused automatically.</p>
+    </div>
+    <div>
+      <h3>What happens next</h3>
+      <ol class="small">
+        <li>Your files are checked and stored privately.</li>
+        <li>They're analysed and reviewed by a person.</li>
+        <li>You get a private, time-limited link to your report.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Your privacy</h3>
+      <p class="muted small">Files are encrypted in storage, never shared, never used to train models, and deleted within 14 days of upload.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p class="muted small">Spectra · Results are machine-learning estimates for human review, not verdicts.</p>
+</footer>
+</body>
+</html>

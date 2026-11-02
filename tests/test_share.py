@@ -149,3 +149,10 @@ def test_worker_assets_up_to_date():
 def test_default_expiry_is_three_days():
     from app.main import ShareIn
     assert ShareIn(job_id="abcdef123456").expires_in_minutes == 3 * 24 * 60
+
+
+def test_upload_site_uses_spectra_styles():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "portal" / "style.css").read_text() == (root / "app" / "static" / "style.css").read_text(), \
+        "portal/style.css is out of date: copy app/static/style.css over it"

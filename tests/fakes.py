@@ -141,6 +141,12 @@ class FakeR2:
             raise FakeR2.NoSuchKey(Key)
         return {"Body": io.BytesIO(self.objects[Key]["body"])}
 
+    def download_file(self, Bucket, Key, Filename):
+        if Key not in self.objects:
+            raise FakeR2.NoSuchKey(Key)
+        with open(Filename, "wb") as f:
+            f.write(self.objects[Key]["body"])
+
     def list_objects_v2(self, Bucket, Prefix="", ContinuationToken=None):
         return {"Contents": [{"Key": k} for k in sorted(self.objects) if k.startswith(Prefix)], "IsTruncated": False}
 

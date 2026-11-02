@@ -20,6 +20,7 @@ $("#lang").addEventListener("change", () => { try { localStorage.setItem("spectr
 function show(id) {
   ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id));
   $("#history").hidden = id !== "#upload" || !$("#history-list").children.length;
+  $("#inbox").hidden = id !== "#upload" || !intakeOn;
 }
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
 function fail(msg, title = "Analysis failed.") {
@@ -111,7 +112,7 @@ function goHome() {
   const p = $("#player"); p.pause(); p.removeAttribute("src"); p.load();
   if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
   mediaUrl = null; $(".media-card").hidden = false;
-  show("#upload"); loadHistory(); window.scrollTo({ top: 0 });
+  show("#upload"); loadHistory(); loadInbox(); window.scrollTo({ top: 0 });
 }
 
 function openJob(id) {
@@ -138,7 +139,7 @@ async function loadHistory() {
 
 // open a job from the link (#job=…) so a refresh or the Back button never loses a report
 const linked = (location.hash.match(/^#job=([0-9a-f]{12})$/) || [])[1];
-if (linked) openJob(linked); else loadHistory();
+if (linked) openJob(linked); else { loadHistory(); loadInbox(); }
 window.addEventListener("hashchange", () => {
   const id = (location.hash.match(/^#job=([0-9a-f]{12})$/) || [])[1];
   if (id && id !== currentJob) openJob(id);
@@ -264,5 +265,119 @@ async function loadShares(highlight) {
     if (list.some((s) => s.status === "uploading")) listPoll = setTimeout(() => loadShares(), 2000);
   } catch (err) {
     $("#sh-list").innerHTML = `<p class="muted small">Couldn't load links: ${esc(err.message)}</p>`;
+  }
+}
+
+/* ------------------------------------------------- customer uploads (intake) */
+var intakeOn = false, intakeCfg = null;   // var: show() may run before this line
+const LANG_NAMES = { auto: "Detect automatically", ur: "Urdu", pa: "Punjabi", hi: "Hindi", en: "English", sd: "Sindhi", ps: "Pashto", ar: "Arabic", fa: "Persian", bn: "Bengali" };
+const mb = (b) => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.max(0.1, b / 1048576).toFixed(1)} MB`;
+
+async function loadInbox() {
+  try {
+    if (!intakeCfg) intakeCfg = await (await fetch("/api/intake/config")).json();
+    intakeOn = !!intakeCfg.enabled;
+    if (!intakeOn) { $("#inbox").hidden = true; return; }
+    const r = await fetch("/api/intake/submissions"); const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    const subs = j.submissions || [];
+    $("#inbox-list").innerHTML = subs.length ? subs.map((u) => {
+      const state = !u.job_id ? `<span class="pill low">new</span>`
+        : u.job_status === "done" ? `<span class="pill none">analysed</span>`
+        : u.job_status === "error" ? `<span class="pill high">failed</span>`
+        : u.job_status ? `<span class="pill medium">analysing</span>` : `<span class="pill none">analysed earlier</span>`;
+      const who = [u.contact?.name, u.contact?.organisation].filter(Boolean).map(esc).join(", ");
+      const canOpen = u.job_id && u.job_status && u.job_status !== "error";
+      return `<div class="inbox-item" data-id="${esc(u.id)}" data-job="${esc(u.job_id || "")}">
+        <div class="top"><span><b>${esc(u.client || "Customer")}</b> · <span class="file">${esc(u.filename)}</span></span>${state}</div>
+        <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.speakers ? ` · ${u.speakers} speakers` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}</div>
+        ${u.notes ? `<div class="notes">${esc(u.notes)}</div>` : ""}
+        <div class="acts">
+          ${canOpen ? `<button class="btn primary in-open">Open analysis</button>` : `<button class="btn primary in-go">${u.job_id ? "Analyze again" : "Analyze"}</button>`}
+          ${canOpen ? `<button class="btn ghost in-go">Analyze again</button>` : ""}
+          <button class="btn ghost in-del">Delete file</button>
+        </div></div>`;
+    }).join("") : `<p class="muted small">No uploads yet. Create an upload code and send its link to a customer.</p>`;
+    $("#inbox-list").querySelectorAll(".inbox-item").forEach((el) => {
+      const id = el.dataset.id;
+      el.querySelector(".in-open")?.addEventListener("click", () => openJob(el.dataset.job));
+      el.querySelector(".in-go")?.addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        try {
+          const r = await fetch(`/api/intake/submissions/${id}/analyze`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: mode() }) });
+          const j = await r.json(); if (!r.ok) throw new Error(j.detail || r.statusText);
+          mediaUrl = null; openJob(j.job_id);
+        } catch (err) { alert("Couldn't start: " + err.message); e.target.disabled = false; }
+      });
+      el.querySelector(".in-del")?.addEventListener("click", async () => {
+        if (!confirm("Delete this customer file from storage? Analyses already made are kept.")) return;
+        await fetch(`/api/intake/submissions/${id}`, { method: "DELETE" });
+        loadInbox();
+      });
+    });
+    $("#inbox").hidden = !$("#upload").hidden ? false : true;
+  } catch (err) {
+    $("#inbox-list").innerHTML = `<p class="muted small">Couldn't load customer uploads: ${esc(err.message)}</p>`;
+  }
+}
+$("#inbox-refresh").addEventListener("click", loadInbox);
+
+$("#codes-btn").addEventListener("click", () => {
+  $("#cd-new").hidden = true;
+  if (!intakeCfg?.portal_url) {
+    $("#cd-new").hidden = false;
+    $("#cd-new").innerHTML = "Add a <b>PORTAL_URL</b> Colab secret (your upload website's address) and run cell 2 again, so codes come with a ready-to-send link.";
+  }
+  $("#codes-dlg").showModal(); loadCodes();
+});
+
+$("#code-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = { client: $("#cd-client").value.trim(), days: +$("#cd-days").value, max_files: +$("#cd-files").value, max_mb: +$("#cd-mb").value };
+  if (!body.client) return;
+  try {
+    const r = await fetch("/api/intake/codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const c = await r.json(); if (!r.ok) throw new Error(c.detail || r.statusText);
+    const msg = `Please upload your files here: ${c.link || "(your upload website)"}\nUpload code: ${c.code}\nThe code works until ${fmtDate(c.expires_at)} for up to ${c.max_files} file(s).`;
+    $("#cd-new").hidden = false;
+    $("#cd-new").innerHTML = `<div>New code for <b>${esc(c.client)}</b></div><div class="code-big">${esc(c.code)}</div>
+      ${c.link ? `<div class="url" style="display:flex;gap:8px;margin-top:6px"><input readonly value="${esc(c.link)}" style="flex:1;min-width:0"><button class="btn cd-copy-link">Copy link</button></div>` : ""}
+      <div style="margin-top:8px"><button class="btn primary cd-copy-msg">Copy message for the customer</button></div>`;
+    $("#cd-new").querySelector(".cd-copy-link")?.addEventListener("click", (ev) => copyText(c.link, ev.target));
+    $("#cd-new").querySelector(".cd-copy-msg").addEventListener("click", (ev) => copyText(msg, ev.target));
+    $("#cd-client").value = "";
+    loadCodes();
+  } catch (err) {
+    $("#cd-new").hidden = false; $("#cd-new").textContent = "Couldn't create the code: " + err.message;
+  }
+});
+
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+  const old = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = old), 1500);
+}
+
+async function loadCodes() {
+  try {
+    const r = await fetch("/api/intake/codes"); const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    const codes = j.codes || [];
+    $("#cd-list").innerHTML = codes.length ? codes.map((c) => `<div class="sh-item ${c.status === "active" ? "ready" : "expired"}" data-code="${esc(c.code)}">
+        <div><span class="mono">${esc(c.code)}</span> · <b>${esc(c.client)}</b> <span class="muted small">· ${esc(c.status)} · ${c.used_files}/${c.max_files} files · ${c.status === "expired" ? "expired" : "until"} ${fmtDate(c.expires_at)}</span></div>
+        <div class="acts">${c.link && c.status === "active" ? `<button class="btn ghost cd-link">Copy link</button>` : ""}${c.status === "active" || c.status === "used up" ? `<button class="btn ghost cd-revoke">Revoke</button>` : ""}</div>
+      </div>`).join("") : `<p class="muted small">None yet.</p>`;
+    $("#cd-list").querySelectorAll(".sh-item").forEach((el) => {
+      const c = codes.find((x) => x.code === el.dataset.code);
+      el.querySelector(".cd-link")?.addEventListener("click", (ev) => copyText(c.link, ev.target));
+      el.querySelector(".cd-revoke")?.addEventListener("click", async () => {
+        if (!confirm(`Revoke ${c.code}? ${c.client} won't be able to upload with it any more.`)) return;
+        await fetch(`/api/intake/codes/${c.code}`, { method: "DELETE" });
+        loadCodes();
+      });
+    });
+  } catch (err) {
+    $("#cd-list").innerHTML = `<p class="muted small">Couldn't load codes: ${esc(err.message)}</p>`;
   }
 }

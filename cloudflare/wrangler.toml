@@ -4,6 +4,11 @@ main = "src/worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
+# Customer uploads (src/intake.js): only these websites may send files.
+[vars]
+PORTAL_ORIGINS = "https://spectra-upload.vercel.app"
+INTAKE_RETENTION_DAYS = "14"
+
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "spectra-reports"
