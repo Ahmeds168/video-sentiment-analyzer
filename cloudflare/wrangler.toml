@@ -8,6 +8,11 @@ workers_dev = true
 [vars]
 PORTAL_ORIGINS = "https://spectra-upload.vercel.app"
 INTAKE_RETENTION_DAYS = "14"
+# uploads without a code: max MB per file, files per visitor per day, and daily totals for everyone
+PUBLIC_MAX_MB = "2048"
+PUBLIC_FILES_PER_VISITOR = "5"
+PUBLIC_DAILY_FILES = "30"
+PUBLIC_DAILY_MB = "4096"
 
 [[r2_buckets]]
 binding = "BUCKET"

@@ -163,11 +163,6 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .inbox-item .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .inbox-item .btn { padding: 6px 12px; font-size: 13px; }
 .inbox-item .notes { font-size: 13px; background: var(--surface-2); border-radius: 8px; padding: 6px 10px; }
-#codes-dlg { width: min(620px, calc(100vw - 32px)); }
-#codes-dlg .row label { flex: 1; min-width: 140px; }
-#codes-dlg input[type=number] { width: 100%; }
-#codes-dlg h4 { margin: 8px 0; font-size: 15px; }
-.code-big { font: 600 20px "JetBrains Mono", monospace; letter-spacing: .04em; }
 .open-report { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .open-report .btn { cursor: pointer; }
 .attach { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; min-height: 180px; padding: 16px; border: 2px dashed var(--border); border-radius: 10px; cursor: pointer; }

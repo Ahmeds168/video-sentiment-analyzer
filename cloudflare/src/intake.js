@@ -5,7 +5,11 @@
 // one multipart object. Nothing gets in without a valid upload code, and only video and audio is
 // accepted: the extension, the declared type and the file's own first bytes are all checked.
 //
-//   POST /u/check               { code }                              -> who the code is for, limits
+// Uploads work without a code. Then automatic limits apply so storage can't be filled: a maximum file
+// size, a few files per visitor per day, and a daily total for everyone. An upload code (optional,
+// made in Spectra) lifts those limits for one customer.
+//
+//   POST /u/check               { code? }                             -> limits (for the code, or public)
 //   POST /u/start               { code, file, language, speakers, notes, contact, consent } -> upload id
 //   PUT  /u/part/{id}/{n}       the n-th piece (header X-Upload-Code)  -> { etag }
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
@@ -13,6 +17,7 @@
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
+//   intake/limits/{date}/...          daily upload counters for uploads without a code
 //   intake/pending/{id}.json          an upload in progress
 //   intake/submissions/{id}.json      a finished upload waiting in Spectra's inbox
 //   intake/files/{id}/{name}          the file itself
@@ -27,6 +32,35 @@ export const MEDIA_TYPES = {
   ".3gp": "video/3gpp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
   ".ogg": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac",
 };
+const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+const publicLimits = (env) => ({
+  max_mb: Math.min(num(env.PUBLIC_MAX_MB, 2048), MAX_FILE_MB_CAP),
+  per_visitor: num(env.PUBLIC_FILES_PER_VISITOR, 5),     // files per visitor per day
+  daily_files: num(env.PUBLIC_DAILY_FILES, 30),           // files per day, everyone together
+  daily_mb: num(env.PUBLIC_DAILY_MB, 4096),               // MB per day, everyone together
+});
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function visitorKey(request, env) {
+  // the visitor's IP address, hashed: only used to count uploads per day, never stored as is
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const data = new TextEncoder().encode(`${env.VISITOR_SALT || "spectra-intake"}:${ip}`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return [...hash.slice(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function publicRoom(request, env, size = 0) {
+  const lim = publicLimits(env), day = today(), who = await visitorKey(request, env);
+  const total = (await getJSON(env, `intake/limits/${day}/total.json`)) || { files: 0, bytes: 0 };
+  const mine = (await getJSON(env, `intake/limits/${day}/${who}.json`)) || { files: 0 };
+  if (mine.files >= lim.per_visitor) return { error: `You can upload up to ${lim.per_visitor} files a day. Please try again tomorrow, or contact us for a larger allowance.` };
+  if (total.files >= lim.daily_files || total.bytes + size > lim.daily_mb * 1048576) {
+    return { error: "We've reached today's upload limit. Please try again tomorrow." };
+  }
+  return { lim, day, who, total, mine };
+}
+
+const MODES = new Set(["thorough", "fast"]);
 const LANGUAGES = new Set(["auto", "ur", "pa", "hi", "en", "sd", "ps", "ar", "fa", "bn"]);
 
 const ID_RE = /^[a-f0-9]{24}$/;
@@ -140,10 +174,17 @@ function clean(s, n) {
 async function start(request, env, origin) {
   const body = await readBody(request);
   if (!body) return reply(400, { error: "Bad request" }, origin);
-  const found = await loadCode(env, body.code);
-  if (found.error) return reply(403, { error: found.error }, origin);
-  const { code, rec } = found;
-  const lim = limits(rec);
+  let code = null, rec = null, lim;
+  if (body.code) {
+    const found = await loadCode(env, body.code);
+    if (found.error) return reply(403, { error: found.error }, origin);
+    ({ code, rec } = found);
+    lim = limits(rec);
+  } else {
+    const room = await publicRoom(request, env, Number(body.file?.size) || 0);
+    if (room.error) return reply(429, { error: room.error }, origin);
+    lim = { max_mb: room.lim.max_mb };
+  }
 
   const file = body.file || {};
   const ext = extOf(file.name);
@@ -168,7 +209,8 @@ async function start(request, env, origin) {
     customMetadata: { code, id },
   });
   const pending = {
-    id, code, client: rec.client, key, upload_id: mpu.uploadId,
+    id, code, client: rec?.client || clean(contact.organisation, 160) || clean(contact.name, 120) || email, key, upload_id: mpu.uploadId,
+    mode: MODES.has(body.mode) ? body.mode : "thorough",
     filename: clean(file.name, 200), size, ext, part_size: PART_SIZE, parts: Math.ceil(size / PART_SIZE),
     language: LANGUAGES.has(body.language) ? body.language : "auto",
     speakers: Math.max(0, Math.min(10, Number(body.speakers) || 0)),
@@ -226,19 +268,29 @@ async function complete(request, env, origin, id) {
   const bytes = head ? new Uint8Array(await head.arrayBuffer()) : null;
   if (!looksLikeMedia(bytes)) return reject(415, "This doesn't look like a video or audio file, so it wasn't accepted.");
 
-  // count the upload against the code (re-check: the code may have been used up meanwhile)
-  const found = await loadCode(env, p.code);
-  if (found.error) return reject(403, found.error);
-  const rec = found.rec;
-  rec.used_files = (rec.used_files || 0) + 1;
-  rec.used_bytes = (rec.used_bytes || 0) + p.size;
-  await putJSON(env, `intake/codes/${p.code}.json`, rec);
+  let filesLeft = null;
+  if (p.code) {
+    // count the upload against the code (re-check: the code may have been used up meanwhile)
+    const found = await loadCode(env, p.code);
+    if (found.error) return reject(403, found.error);
+    const rec = found.rec;
+    rec.used_files = (rec.used_files || 0) + 1;
+    rec.used_bytes = (rec.used_bytes || 0) + p.size;
+    await putJSON(env, `intake/codes/${p.code}.json`, rec);
+    filesLeft = rec.max_files - rec.used_files;
+  } else {
+    const room = await publicRoom(request, env, p.size);
+    if (room.error) return reject(429, room.error);
+    await putJSON(env, `intake/limits/${room.day}/total.json`, { files: room.total.files + 1, bytes: room.total.bytes + p.size });
+    await putJSON(env, `intake/limits/${room.day}/${room.who}.json`, { files: room.mine.files + 1 });
+    filesLeft = room.lim.per_visitor - room.mine.files - 1;
+  }
 
   const { upload_id, part_size, parts: _n, ...keep } = p;
   const submission = { ...keep, status: "new", uploaded_at: Math.floor(Date.now() / 1000) };
   await putJSON(env, `intake/submissions/${id}.json`, submission);
   await env.BUCKET.delete(`intake/pending/${id}.json`);
-  return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: rec.max_files - rec.used_files }, origin);
+  return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: filesLeft }, origin);
 }
 
 async function abort(request, env, origin, id) {
@@ -258,6 +310,12 @@ export async function handleIntake(request, env, url) {
   const path = url.pathname;
   if (request.method === "POST" && path === "/u/check") {
     const body = await readBody(request);
+    if (!body?.code) {
+      const room = await publicRoom(request, env);
+      const lim = publicLimits(env);
+      return reply(200, { code: null, client: null, max_mb: lim.max_mb, files_left: room.error ? 0 : lim.per_visitor - room.mine.files,
+                          note: room.error || null, part_size: PART_SIZE, types: Object.keys(MEDIA_TYPES) }, origin);
+    }
     const found = await loadCode(env, body?.code);
     if (found.error) return reply(403, { error: found.error }, origin);
     return reply(200, { code: found.code, ...limits(found.rec), part_size: PART_SIZE, types: Object.keys(MEDIA_TYPES) }, origin);
@@ -277,6 +335,7 @@ export async function cleanupIntake(env, now = Date.now() / 1000) {
   const days = Number(env.INTAKE_RETENTION_DAYS || 14);
   let removed = 0;
   for (const [prefix, maxAge, finish] of [
+    ["intake/limits/", 3 * 86400, async (_rec, key) => { await env.BUCKET.delete(key); }],
     ["intake/pending/", PENDING_HOURS * 3600, async (rec, key) => {
       try { await env.BUCKET.resumeMultipartUpload(rec.key, rec.upload_id).abort(); } catch {}
       await env.BUCKET.delete(key);
@@ -290,8 +349,9 @@ export async function cleanupIntake(env, now = Date.now() / 1000) {
       const list = await env.BUCKET.list({ prefix, cursor });
       for (const o of list.objects) {
         const rec = await getJSON(env, o.key);
-        const t = rec?.uploaded_at || rec?.created_at || 0;
-        if (rec && now - t >= maxAge) { await finish(rec, o.key); removed++; }
+        const day = o.key.match(/^intake\/limits\/(\d{4}-\d{2}-\d{2})\//);
+        const t = day ? Date.parse(day[1]) / 1000 : rec?.uploaded_at || rec?.created_at || 0;
+        if (rec && t && now - t >= maxAge) { await finish(rec, o.key); removed++; }
       }
       cursor = list.truncated ? list.cursor : undefined;
     } while (cursor);

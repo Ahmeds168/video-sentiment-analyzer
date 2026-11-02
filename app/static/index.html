@@ -73,11 +73,11 @@
     <div class="inbox-head">
       <h3>Customer uploads</h3>
       <div class="inbox-actions">
-        <button id="codes-btn" class="btn">Upload codes</button>
+        <button id="link-btn" class="btn">Copy upload link</button>
         <button id="inbox-refresh" class="btn ghost">Refresh</button>
       </div>
     </div>
-    <p class="muted small">Files customers sent through your upload website. Analyze uses the language and speaker count they chose and the mode selected above. Files are deleted automatically 14 days after upload.</p>
+    <p class="muted small">Files customers sent through your upload page. Analyze uses the mode, language and speaker count they chose. Files are deleted automatically 14 days after upload.</p>
     <div id="inbox-list"></div>
   </section>
 
@@ -152,26 +152,6 @@
   </details>
   <p class="muted small">Scores are machine-learning estimates for human review, not verdicts.</p>
 </footer>
-
-<dialog id="codes-dlg">
-  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
-  <h3>Upload codes</h3>
-  <p class="muted small">Give each customer their own code. It only works on your upload website, for the number of files and days you set, and you can revoke it at any time.</p>
-  <form id="code-form" class="share-form">
-    <label>Customer
-      <input id="cd-client" type="text" maxlength="80" required placeholder="e.g. ABC News">
-    </label>
-    <div class="row">
-      <label>Valid for (days)<input id="cd-days" type="number" min="1" max="90" value="7"></label>
-      <label>Files allowed<input id="cd-files" type="number" min="1" max="50" value="5"></label>
-      <label>Max size per file (MB)<input id="cd-mb" type="number" min="10" max="4096" value="2048"></label>
-    </div>
-    <button class="btn primary" type="submit">Create code</button>
-  </form>
-  <div id="cd-new" class="note" hidden></div>
-  <h4>All codes</h4>
-  <div id="cd-list" class="sh-list"><p class="muted small">None yet.</p></div>
-</dialog>
 
 <dialog id="share-dlg">
   <form method="dialog"><button class="close" aria-label="Close">×</button></form>

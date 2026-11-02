@@ -45,7 +45,7 @@ class CodeIn(BaseModel):
 
 
 class AnalyzeUploadIn(BaseModel):
-    mode: str = "thorough"
+    mode: str | None = None            # default: what the customer chose on the upload page
 
 
 class ExtendIn(BaseModel):
@@ -289,14 +289,15 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
     @app.post("/api/intake/submissions/{sub_id}/analyze")
     def intake_analyze(sub_id: str, body: AnalyzeUploadIn):
         _need_intake()
-        if body.mode not in ("thorough", "fast"):
-            raise HTTPException(400, "mode must be 'thorough' or 'fast'")
         rec = intake.get(sub_id)
         if rec is None:
             raise HTTPException(404, "Upload not found")
+        mode = body.mode or rec.get("mode") or "thorough"
+        if mode not in ("thorough", "fast"):
+            raise HTTPException(400, "mode must be 'thorough' or 'fast'")
         language = rec.get("language") if rec.get("language") not in (None, "", "auto") else None
         job = jobs.submit(None, f"{rec.get('client') or 'Customer'} — {rec.get('filename') or 'upload'}",
-                          body.mode, rec.get("speakers") or None, language,
+                          mode, rec.get("speakers") or None, language,
                           fetch=lambda: intake.download(sub_id, settings.upload_dir),
                           source={"intake": sub_id, "client": rec.get("client")})
         intake.mark(sub_id, status="analysing", job_id=job.id)

@@ -155,5 +155,5 @@ class IntakeStore:
 
     @staticmethod
     def _sub_public(rec: dict) -> dict:
-        return {k: rec.get(k) for k in ("id", "client", "code", "filename", "size", "language", "speakers",
+        return {k: rec.get(k) for k in ("id", "client", "code", "filename", "size", "mode", "language", "speakers",
                                         "notes", "contact", "uploaded_at", "status", "job_id")}
