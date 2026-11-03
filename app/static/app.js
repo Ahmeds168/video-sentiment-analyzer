@@ -330,7 +330,7 @@ async function loadInbox() {
       const canOpen = u.job_id && u.job_status && u.job_status !== "error";
       return `<div class="inbox-item" data-id="${esc(u.id)}" data-job="${esc(u.job_id || "")}">
         <div class="top"><span><b>${esc(u.client || "Customer")}</b> · <span class="file">${esc(u.filename)}</span></span>${state}</div>
-        <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.mode ? ` · ${esc(u.mode)}` : ""}${u.speakers ? ` · ${u.speakers} speakers` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}</div>
+        <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.mode ? ` · ${esc(u.mode)}` : ""}${u.speakers ? ` · ${u.speakers} speakers` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}${u.contact?.order ? ` · <b>order ${esc(u.contact.order)}</b>` : ""}</div>
         ${u.notes ? `<div class="notes">${esc(u.notes)}</div>` : ""}
         <div class="acts">
           ${canOpen ? `<button class="btn primary in-open">Open analysis</button>` : `<button class="btn primary in-go">${u.job_id ? "Analyze again" : "Analyze"}</button>`}
@@ -373,3 +373,19 @@ async function copyText(text, btn) {
   }
   const old = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = old), 1500);
 }
+
+/* -------------------------------------------------------------- PDF summary */
+$("#pdf").addEventListener("click", async (e) => {
+  if (!report) return;
+  const btn = e.target; btn.disabled = true; const label = btn.textContent; btn.textContent = "Making PDF…";
+  try {
+    const contact = await customerContact();
+    const title = niceTitle(report.meta.filename);
+    const r = await fetch("/api/report/pdf", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report, title, recipient: contact?.name || contact?.client || null }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob());
+    a.download = title.replace(/[^\w\- ]+/g, "").trim().slice(0, 80) + ".pdf"; a.click();
+  } catch (err) { alert("Couldn't make the PDF: " + err.message); }
+  finally { btn.disabled = false; btn.textContent = label; }
+});

@@ -27,3 +27,6 @@ pillow>=10.0
 
 # Customer share links (Cloudflare R2, S3-compatible)
 boto3>=1.34
+
+# PDF summaries of reports
+reportlab>=4.0

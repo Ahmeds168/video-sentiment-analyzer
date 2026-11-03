@@ -199,7 +199,10 @@ async function start(request, env, origin) {
   if (body.consent !== true) return reply(400, { error: "Please confirm you have the right to send these files." }, origin);
   const contact = body.contact || {};
   const email = clean(contact.email, 200);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: "Please enter a valid email address." }, origin);
+  // Fiverr / Upwork buyers give their order number instead of an email (the platforms keep contact in-house)
+  const order = clean(contact.order, 40).replace(/[^\w#\- ]/g, "");
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (!emailOk && order.length < 3) return reply(400, { error: "Please enter a valid email address, or your order number." }, origin);
 
   const id = newId();
   const name = safeName(file.name, ext);
@@ -209,13 +212,13 @@ async function start(request, env, origin) {
     customMetadata: { code, id },
   });
   const pending = {
-    id, code, client: rec?.client || clean(contact.organisation, 160) || clean(contact.name, 120) || email, key, upload_id: mpu.uploadId,
+    id, code, client: rec?.client || clean(contact.organisation, 160) || clean(contact.name, 120) || (emailOk ? email : `Order ${order}`), key, upload_id: mpu.uploadId,
     mode: MODES.has(body.mode) ? body.mode : "thorough",
     filename: clean(file.name, 200), size, ext, part_size: PART_SIZE, parts: Math.ceil(size / PART_SIZE),
     language: LANGUAGES.has(body.language) ? body.language : "auto",
     speakers: Math.max(0, Math.min(10, Number(body.speakers) || 0)),
     notes: clean(body.notes, 2000),
-    contact: { name: clean(contact.name, 120), email, organisation: clean(contact.organisation, 160) },
+    contact: { name: clean(contact.name, 120), email: emailOk ? email : "", order, organisation: clean(contact.organisation, 160) },
     created_at: Math.floor(Date.now() / 1000),
   };
   await putJSON(env, `intake/pending/${id}.json`, pending);

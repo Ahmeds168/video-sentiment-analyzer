@@ -48,6 +48,12 @@ class AnalyzeUploadIn(BaseModel):
     mode: str | None = None            # default: what the customer chose on the upload page
 
 
+class PdfIn(BaseModel):
+    report: dict
+    title: str | None = Field(None, max_length=160)
+    recipient: str | None = Field(None, max_length=80)
+
+
 class ExtendIn(BaseModel):
     expires_in_minutes: int = Field(..., ge=5, le=366 * 24 * 60)
 
@@ -301,7 +307,8 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
                           fetch=lambda: intake.download(sub_id, settings.upload_dir),
                           source={"intake": sub_id, "client": rec.get("client"),
                                   "email": (rec.get("contact") or {}).get("email"),
-                                  "name": (rec.get("contact") or {}).get("name")})
+                                  "name": (rec.get("contact") or {}).get("name"),
+                                  "order": (rec.get("contact") or {}).get("order")})
         intake.mark(sub_id, status="analysing", job_id=job.id)
         return {"job_id": job.id}
 
@@ -311,6 +318,21 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         if not intake.delete(sub_id):
             raise HTTPException(404, "Upload not found")
         return {"deleted": sub_id}
+
+    @app.post("/api/report/pdf")
+    def report_pdf(body: PdfIn):
+        """A PDF summary of a report, for clients who need a file (e.g. a Fiverr or Upwork delivery)."""
+        from .pdf_report import build_pdf
+
+        if not isinstance(body.report.get("overall"), dict):
+            raise HTTPException(400, "That isn't a Spectra report")
+        try:
+            pdf = build_pdf(body.report, body.title, body.recipient)
+        except Exception as exc:
+            raise HTTPException(400, f"Could not make the PDF: {exc}")
+        name = "".join(ch for ch in (body.title or "spectra-report") if ch.isalnum() or ch in " -_")[:80].strip() or "spectra-report"
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
 
     @app.post("/api/analyze-text")
     def analyze_text(body: TextIn):

@@ -9,3 +9,4 @@
 #done h2 { margin: 0 0 8px; }
 .err-text { color: var(--high); }
 .consent + .row { margin-top: 14px; }
+.market { margin: 10px 0 0; } .market a { color: var(--accent); }

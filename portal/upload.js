@@ -13,7 +13,9 @@
   const extOf = (n) => (String(n).toLowerCase().match(/\.[a-z0-9]{2,5}$/) || [""])[0];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mode = () => document.querySelector("input[name=mode]:checked").value;
-  const emailOk = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#email").value.trim());
+  let byOrder = false;   // Fiverr / Upwork buyers give an order number instead of an email
+  const emailOk = () => byOrder ? $("#order").value.trim().replace(/[^\w#\- ]/g, "").length >= 3
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#email").value.trim());
 
   let file = null, maxMb = 2048, uploading = false, cancelled = false, current = null;
   const code = new URLSearchParams(location.search).get("code") || null;   // optional, for customers given a larger allowance
@@ -59,7 +61,7 @@
 
   function update() {
     $("#go").disabled = uploading || !file || !emailOk() || !$("#ok").checked;
-    $("#go").title = !file ? "Choose a video first" : !emailOk() ? "Enter your email" : !$("#ok").checked ? "Tick the box to confirm" : "";
+    $("#go").title = !file ? "Choose a video first" : !emailOk() ? (byOrder ? "Enter your order number" : "Enter your email") : !$("#ok").checked ? "Tick the box to confirm" : "";
   }
 
   const drop = $("#drop"), input = $("#file");
@@ -69,6 +71,16 @@
   ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (e) => pick(e.dataTransfer.files[0]));
   $("#email").addEventListener("input", update);
+  $("#order").addEventListener("input", update);
+  $("#order-toggle").addEventListener("click", (e) => {
+    e.preventDefault();
+    byOrder = !byOrder;
+    $("#email-box").hidden = byOrder; $("#order-box").hidden = !byOrder;
+    e.target.textContent = byOrder ? "Use email instead" : "Ordered on Fiverr or Upwork? Enter your order number instead of an email.";
+    (byOrder ? $("#order") : $("#email")).focus();
+    update();
+  });
+  if (/^(fiverr|upwork)$/i.test(new URLSearchParams(location.search).get("via") || "")) $("#order-toggle").click();
   $("#ok").addEventListener("change", update);
   try { const saved = localStorage.getItem("spectra-lang"); if (saved && $("#lang").querySelector(`option[value="${saved}"]`)) $("#lang").value = saved; } catch {}
   $("#lang").addEventListener("change", () => { try { localStorage.setItem("spectra-lang", $("#lang").value); } catch {} });
@@ -101,7 +113,7 @@
       st = await api("/u/start", {
         code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, notes: $("#notes").value, consent: true,
         file: { name: f.name, size: f.size, type: f.type },
-        contact: { name: $("#name").value, email: $("#email").value.trim() },
+        contact: byOrder ? { name: $("#name").value, order: $("#order").value.trim() } : { name: $("#name").value, email: $("#email").value.trim() },
       });
       const sent = new Array(st.parts).fill(0), parts = [];
       let next = 1;
@@ -131,7 +143,9 @@
       setProgress(0.995, "Checking the file…");
       const done = await api(`/u/complete/${st.id}`, { code, parts });
       show("#done");
-      $("#done-text").innerHTML = `<b>${esc(f.name)}</b> · reference <span class="mono">${esc(done.reference)}</span>. We'll email a private link to your report to <b>${esc($("#email").value.trim())}</b> when the analysis is ready.`;
+      $("#done-text").innerHTML = `<b>${esc(f.name)}</b> · reference <span class="mono">${esc(done.reference)}</span>. ` + (byOrder
+        ? `Your report will be delivered in your order <b>${esc($("#order").value.trim())}</b> when the analysis is ready.`
+        : `We'll email a private link to your report to <b>${esc($("#email").value.trim())}</b> when the analysis is ready.`);
       $("#again").hidden = !(done.files_left > 0);
     } catch (err) {
       if (st) api(`/u/abort/${st.id}`, { code }).catch(() => {});

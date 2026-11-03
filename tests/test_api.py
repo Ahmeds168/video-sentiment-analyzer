@@ -101,3 +101,18 @@ def test_password_protection(tmp_path, monkeypatch):
     finally:
         monkeypatch.delenv("VSA_PASSWORD")
         config.get_settings.cache_clear()
+
+
+def test_pdf_summary(client, media):  # noqa: F811
+    with open(media, "rb") as f:
+        job_id = client.post("/api/analyze", files={"file": ("clip.mp4", f, "video/mp4")}, data={"mode": "fast"}).json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/jobs/{job_id}").json()
+        if j["status"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    r = client.post("/api/report/pdf", json={"report": j["result"], "title": "ABC News — Interview", "recipient": "Ali Khan"})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+    assert r.content[:5] == b"%PDF-" and len(r.content) > 3000
+    assert 'filename="ABC News  Interview.pdf"' in r.headers["content-disposition"]
+    assert client.post("/api/report/pdf", json={"report": {"x": 1}}).status_code == 400

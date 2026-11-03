@@ -58,8 +58,11 @@
     <label class="consent muted small"><input id="ok" type="checkbox"> I own this file or have permission to send it, including from the people in it, and I understand the results are machine-learning estimates for human review.</label>
 
     <div class="row">
-      <label class="spk-pick grow">Email
+      <label id="email-box" class="spk-pick grow">Email
         <input id="email" class="field" type="email" maxlength="200" autocomplete="email" placeholder="Your report link is sent here">
+      </label>
+      <label id="order-box" class="spk-pick grow" hidden>Order number
+        <input id="order" class="field" type="text" maxlength="40" autocomplete="off" placeholder="e.g. FO8A1B2C3D4E">
       </label>
       <label class="spk-pick grow">Name
         <input id="name" class="field" type="text" maxlength="120" autocomplete="name" placeholder="Optional">
@@ -67,6 +70,8 @@
       <button id="go" class="btn primary" disabled>Upload</button>
     </div>
 
+
+    <p class="small muted market"><a href="#" id="order-toggle">Ordered on Fiverr or Upwork? Enter your order number instead of an email.</a></p>
 
     <details class="text-test">
       <summary>Add a note</summary>
