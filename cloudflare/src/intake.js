@@ -245,7 +245,7 @@ async function uploadPart(request, env, origin, id, n) {
   return reply(200, { n: part, etag: done.etag }, origin);
 }
 
-async function complete(request, env, origin, id) {
+async function complete(request, env, origin, id, ctx) {
   const body = await readBody(request);
   const p = body && await loadPending(env, id, body.code);
   if (!p) return reply(404, { error: "Upload not found. Start again." }, origin);
@@ -293,7 +293,37 @@ async function complete(request, env, origin, id) {
   const submission = { ...keep, status: "new", uploaded_at: Math.floor(Date.now() / 1000) };
   await putJSON(env, `intake/submissions/${id}.json`, submission);
   await env.BUCKET.delete(`intake/pending/${id}.json`);
+  const alert = notifyTelegram(env, id, submission).catch((err) => console.error("telegram alert failed", err));
+  if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;   // don't make the customer wait for Telegram
   return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: filesLeft }, origin);
+}
+
+/* New-upload alert to Ahmed's phone. Needs two Worker secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+   Without them this does nothing. Plain text (no Markdown) so customer-typed text can't break the message. */
+export function alertText(id, s) {
+  const c = s.contact || {};
+  const mb = (s.size || 0) / 1048576;
+  const lines = [
+    "New Spectra upload",
+    `File: ${s.filename} (${mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : mb.toFixed(1) + " MB"})`,
+    c.order ? `Order: ${c.order}` : c.email ? `Email: ${c.email}` : null,
+    c.name ? `Name: ${c.name}` : null,
+    `Mode: ${s.mode || "thorough"} · Language: ${s.language || "auto"}${s.speakers ? ` · Speakers: ${s.speakers}` : ""}`,
+    s.notes ? `Note: ${String(s.notes).slice(0, 500)}` : null,
+    `Reference: ${id.slice(0, 8).toUpperCase()}`,
+    "Open the Spectra Inbox to analyse it (kept for 14 days).",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+async function notifyTelegram(env, id, submission) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: alertText(id, submission), disable_web_page_preview: true }),
+  });
+  if (!r.ok) console.error("telegram alert", r.status, (await r.text()).slice(0, 200));
+  return r.ok;
 }
 
 async function abort(request, env, origin, id) {
@@ -305,7 +335,7 @@ async function abort(request, env, origin, id) {
   return reply(200, { aborted: true }, origin);
 }
 
-export async function handleIntake(request, env, url) {
+export async function handleIntake(request, env, url, ctx) {
   const origin = allowedOrigin(request, env);
   if (!origin) return reply(403, { error: "Uploads are only accepted from the upload website." }, null);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -327,7 +357,7 @@ export async function handleIntake(request, env, url) {
   let m = path.match(/^\/u\/part\/([a-f0-9]{24})\/(\d{1,4})$/);
   if (request.method === "PUT" && m) return uploadPart(request, env, origin, m[1], m[2]);
   m = path.match(/^\/u\/complete\/([a-f0-9]{24})$/);
-  if (request.method === "POST" && m) return complete(request, env, origin, m[1]);
+  if (request.method === "POST" && m) return complete(request, env, origin, m[1], ctx);
   m = path.match(/^\/u\/abort\/([a-f0-9]{24})$/);
   if (request.method === "POST" && m) return abort(request, env, origin, m[1]);
   return reply(404, { error: "Not found" }, origin);

@@ -133,9 +133,9 @@ async function serveVideo(request, env, token) {
   return new Response(request.method === "HEAD" ? null : obj.body, { status, headers: h });
 }
 
-async function handle(request, env) {
+async function handle(request, env, ctx) {
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/u/")) return handleIntake(request, env, url);   // customer uploads (intake.js)
+  if (url.pathname.startsWith("/u/")) return handleIntake(request, env, url, ctx);   // customer uploads (intake.js)
   const isAccept = request.method === "POST" && /^\/r\/[^/]+\/accept\/?$/.test(url.pathname);
   if (request.method !== "GET" && request.method !== "HEAD" && !isAccept) return json(405, { error: "Method not allowed" });
 
@@ -226,9 +226,9 @@ export async function cleanup(env, now = Date.now() / 1000) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await handle(request, env);
+      return await handle(request, env, ctx);
     } catch (err) {
       console.error(err);
       return page(500, "Something went wrong", "Please try again in a minute.");
