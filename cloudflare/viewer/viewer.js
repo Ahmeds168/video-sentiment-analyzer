@@ -34,9 +34,6 @@ async function load() {
     render(r);
     protect(info);
 
-    $("#credits").innerHTML = (r.meta.credits || []).map((m) =>
-      `<li><a href="${esc(m.url || "#")}" target="_blank" rel="noopener noreferrer">${esc(m.model)}</a> — ${esc(m.license)}${m.attribution ? `. ${esc(m.attribution)}` : ""}</li>`).join("");
-
     // close the view when the link runs out while the page is open
     const ms = until - Date.now();
     if (ms < 2 ** 31 - 1) setTimeout(() => stop("This link has expired.", "Ask the person who sent it for a new link."), Math.max(0, ms));

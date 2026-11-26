@@ -30,7 +30,7 @@ MIN_MINUTES, MAX_MINUTES = 5, 366 * 24 * 60
 
 # Only what the customer view needs. Raw model outputs, server paths and internal ids stay private.
 META_KEEP = {"filename", "duration", "language", "language_probability", "language_source", "translated",
-             "modalities", "credits", "speaker_profiles", "genre"}
+             "modalities", "speaker_profiles", "genre"}     # no model list: customers see results, not the toolkit
 SEGMENT_KEEP = {"id", "start", "end", "text", "original_text", "speaker", "sentiment", "valence",
                 "emotions_text_top", "emotions", "categories", "attribution", "attribution_source",
                 "face_ratio", "tone_mismatch"}

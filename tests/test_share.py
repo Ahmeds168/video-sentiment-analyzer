@@ -134,7 +134,7 @@ def test_customer_report_strips_internals():
            "overall": {"risk_score": 3}, "segments": [{"id": 0, "text": "hi", "zero_shot": {"x": 1}, "prosody": {}}],
            "visual": {"frames": []}}
     out = customer_report(rep, "Title")
-    assert out == {"meta": {"filename": "Title", "credits": []}, "overall": {"risk_score": 3},
+    assert out == {"meta": {"filename": "Title"}, "overall": {"risk_score": 3},
                    "segments": [{"id": 0, "text": "hi"}]}
 
 
