@@ -10,6 +10,12 @@ let names = {}, spkFilter = null;
 const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
 const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
 const spkName = (id) => names[id] || id;
+const ROLE_NAMES = { journalist: "journalist / political analyst", anchor: "news anchor / host", politician: "politician",
+  official: "government or security official", religious: "religious speaker", activist: "activist / campaigner",
+  interviewee: "interviewee / member of the public", comedian: "comedian / satirist", other: "other" };
+const GENRE_LABELS = { commentary: "Political commentary / news analysis", speech: "Speech / rally", interview: "Interview",
+  debate: "Debate", sermon: "Sermon / religious talk", satire: "Satire / comedy", vlog: "Vlog / personal video" };
+const spkRole = (id) => ROLE_NAMES[report?.meta?.speaker_profiles?.[id]?.role] || "";
 const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span class="dot"></span>${esc(spkName(id))}</span>` : "";
 
 /* --------------------------------------------------------------- render */
@@ -36,6 +42,8 @@ function render(r, keep = false) {
     !READ_ONLY && m.whisper_model && `<span>Whisper: ${esc(m.whisper_model)}</span>`,
     !READ_ONLY && m.mode && `<span>Mode: ${esc(m.mode)}</span>`,
     (o.speakers || []).length && `<span>Speakers: ${o.speakers.length}</span>`,
+    GENRE_LABELS[m.genre] && `<span>Type: ${esc(GENRE_LABELS[m.genre])}</span>`,
+    m.second_check && `<span>Second check: ${m.second_check.reviewed || 0} passage(s)${m.second_check.with_context ? " with your context" : ""}</span>`,
     !READ_ONLY && m.processing_seconds && `<span>Processed in ${m.processing_seconds}s</span>`,
     m.modalities && `<span>Checked: ${Object.entries(m.modalities).filter(([, v]) => v).map(([k]) => k.replace("_", " ")).join(", ")}</span>`];
   $("#meta").innerHTML = metaBits.filter(Boolean).join("");
@@ -46,8 +54,10 @@ function render(r, keep = false) {
   $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
   $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
 
-  if (!keep) { names = {}; spkFilter = null; }
+  if (!keep) spkFilter = null;
+  names = Object.fromEntries(Object.entries(m.speaker_profiles || {}).filter(([, p]) => p.name).map(([k, p]) => [k, p.name]));
   renderSpeakers(o.speakers || []);
+  renderContext(r);
   renderGroups(o.categories || []);
   charts.forEach((c) => c.destroy()); charts = [];
   if (window.Chart && r.segments.length) renderCharts(r);
@@ -206,6 +216,7 @@ function renderSpeakers(speakers) {
     return `<div class="card spk-card" style="--spk:${spkColor(sp.id)}">
       <div class="spk-top">
         <div>${READ_ONLY ? `<span class="spk-name"><span class="dot"></span>${esc(spkName(sp.id))}</span>` : `<button class="spk-name" data-id="${esc(sp.id)}"><span class="dot"></span>${esc(spkName(sp.id))}</button>`}
+          ${spkRole(sp.id) ? `<div class="small">${esc(spkRole(sp.id))}</div>` : ""}
           <div class="muted small">${fmt(sp.speaking_time)} · ${pct(sp.share)} of speech · ${sp.segments} segments${delivery}</div></div>
         <div class="spk-risk"><b>${sp.risk_score}</b><span class="pill ${sp.risk_level}">${sp.risk_level}</span></div>
       </div>
@@ -218,8 +229,71 @@ function renderSpeakers(speakers) {
   }).join("");
   $("#speakers").querySelectorAll("button.spk-name").forEach((b) => b.addEventListener("click", () => {
     const v = prompt("Name this speaker", spkName(b.dataset.id));
-    if (v && v.trim()) { names[b.dataset.id] = v.trim().slice(0, 40); renderSpeakers(speakers); renderTranscript(report.segments); }
+    if (v && v.trim()) saveContext({ [`speaker:${b.dataset.id}:name`]: v.trim().slice(0, 60) }).catch((e) => alert("Could not save: " + e.message));
   }));
+}
+
+/* ------------------------------------------------ video and speakers */
+function speakerIds(r) {
+  const ids = (r.overall.speakers || []).map((s) => s.id);
+  if (ids.length) return ids;
+  return [...new Set((r.segments || []).map((s) => s.speaker).filter(Boolean))];
+}
+
+function renderContext(r) {
+  const box = $("#context");
+  if (!box) return;                                    // the customer view has no editing panel
+  box.hidden = READ_ONLY || !(r.segments || []).length || !(r.segments[0] && "zero_shot" in r.segments[0]);
+  if (box.hidden) return;
+  const prof = r.meta.speaker_profiles || {};
+  $("#ctx-genre").value = r.meta.genre || "auto";
+  const ids = speakerIds(r);
+  $("#ctx-speakers").innerHTML = ids.length ? ids.map((id) => `<div class="ctx-row" data-id="${esc(id)}">
+      ${who(id)}
+      <input class="field ctx-name" type="text" maxlength="60" placeholder="Name (optional)" value="${esc(prof[id]?.name || "")}">
+      <select class="ctx-role"><option value="">Role: not set</option>${Object.entries(ROLE_NAMES).map(([k, v]) =>
+        `<option value="${k}" ${prof[id]?.role === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    </div>`).join("") : `<p class="muted small">No separate speakers were detected.</p>`;
+  $("#ctx-save").onclick = () => withStatus(() => saveContext(contextOverrides()), "Saved");
+  $("#ctx-recheck").onclick = () => withStatus(async () => { await saveContext(contextOverrides()); await recheck(); }, "Second check updated");
+}
+
+function contextOverrides() {
+  const o = { genre: $("#ctx-genre").value };
+  $("#ctx-speakers").querySelectorAll(".ctx-row").forEach((row) => {
+    o[`speaker:${row.dataset.id}:name`] = row.querySelector(".ctx-name").value.trim();
+    o[`speaker:${row.dataset.id}:role`] = row.querySelector(".ctx-role").value;
+  });
+  return o;
+}
+
+async function withStatus(fn, done) {
+  const btns = [$("#ctx-save"), $("#ctx-recheck")];
+  btns.forEach((b) => (b.disabled = true));
+  try { await fn(); $("#ctx-status").textContent = done; }
+  catch (e) { $("#ctx-status").textContent = "Could not update: " + e.message; }
+  finally { btns.forEach((b) => (b.disabled = false)); }
+}
+
+async function saveContext(overrides) {
+  const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ report, overrides }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  const y = window.scrollY; render(j, true); window.scrollTo({ top: y });
+}
+
+async function recheck() {
+  const r = await fetch("/api/reverify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ report }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  for (;;) {
+    await new Promise((res) => setTimeout(res, 2000));
+    const s = await (await fetch(`/api/jobs/${j.job_id}`)).json();
+    if (s.status === "error") throw new Error(s.error || "the second check failed");
+    if (s.status === "done") { const y = window.scrollY; render(s.result, true); window.scrollTo({ top: y }); return; }
+    $("#ctx-status").textContent = `${s.stage || "Second check"} · ${Math.round((s.progress || 0) * 100)}%`;
+  }
 }
 
 /* ----------------------------------------- second check and flag labels */

@@ -32,7 +32,7 @@ function fail(msg, title = "Analysis failed.") {
 $("#go").addEventListener("click", () => {
   if (!file) return;
   show("#progress"); setProgress(0, "Uploading…");
-  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value); fd.append("language", $("#lang").value);
+  const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value); fd.append("language", $("#lang").value); fd.append("genre", $("#genre").value);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/analyze");
   xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(0.05 * e.loaded / e.total, `Uploading… ${pct(e.loaded / e.total)}`);
@@ -159,6 +159,9 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
 
 /* ----------------------------------------------------- customer share links */
 let shareCfg = null, sharePoll = null, listPoll = null, shareContact = null;
+
+const GENRE_NAMES = { commentary: "political commentary", speech: "speech / rally", interview: "interview", debate: "debate",
+  sermon: "sermon", satire: "satire / comedy", vlog: "vlog" };
 
 // A title a customer can read: no file extension, and no machine-made names like "62d67e9c816a…".
 function niceTitle(name) {
@@ -330,7 +333,7 @@ async function loadInbox() {
       const canOpen = u.job_id && u.job_status && u.job_status !== "error";
       return `<div class="inbox-item" data-id="${esc(u.id)}" data-job="${esc(u.job_id || "")}">
         <div class="top"><span><b>${esc(u.client || "Customer")}</b> · <span class="file">${esc(u.filename)}</span></span>${state}</div>
-        <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.mode ? ` · ${esc(u.mode)}` : ""}${u.speakers ? ` · ${u.speakers} speakers` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}${u.contact?.order ? ` · <b>order ${esc(u.contact.order)}</b>` : ""}</div>
+        <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.mode ? ` · ${esc(u.mode)}` : ""}${u.speakers ? ` · ${u.speakers} speakers` : ""}${u.genre && u.genre !== "auto" ? ` · ${esc(GENRE_NAMES[u.genre] || u.genre)}` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}${u.contact?.order ? ` · <b>order ${esc(u.contact.order)}</b>` : ""}</div>
         ${u.notes ? `<div class="notes">${esc(u.notes)}</div>` : ""}
         <div class="acts">
           ${canOpen ? `<button class="btn primary in-open">Open analysis</button>` : `<button class="btn primary in-go">${u.job_id ? "Analyze again" : "Analyze"}</button>`}

@@ -93,6 +93,15 @@ and whether the speaker is giving their own view or reporting someone else's.
 moment you labelled through each model and reports how often each agrees with you, how many false flags it
 caught and how many real flags it would have hidden.
 
+**Describe the video and its speakers.** Choose a *Type of video* when uploading (customers can too, on
+the upload page), and in a report use **Video and speakers** to name each speaker and set their role
+(journalist / analyst, anchor, politician, official, religious speaker, activist, interviewee, satirist).
+**Save and re-run second check** runs only the second check again with that context, in the background.
+The context tells the model what kind of speech it is reading, so political analysis and reported views
+are not mistaken for endorsement. It is never a reason on its own: the prompt forbids keeping or rejecting
+a flag because of who the speaker is or how well known they are, and scores are never lowered for a
+name. Names, roles and the type of video appear in the report, the customer link and the PDF.
+
 **Your labels are the test set.** In each flag's dialog, mark moments **✓ Correct** or **✗ False flag**.
 A false flag leaves the report, a correct one stays even if the second check rejected it. Then use
 **Download my flag labels** under Recent analyses (before Colab stops) and measure accuracy:

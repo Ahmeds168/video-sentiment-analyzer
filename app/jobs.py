@@ -29,6 +29,8 @@ class Job:
     finished: float | None = None
     fetch: object | None = field(default=None, repr=False)   # callable that downloads the media first
     source: dict | None = None                                # e.g. {"intake": id} for a customer upload
+    genre: str | None = None                                  # type of video, context for the second check
+    report: dict | None = field(default=None, repr=False)     # set for a "re-run the second check" job
 
     def public(self, include_result: bool = True) -> dict:
         d = {"id": self.id, "filename": self.filename, "mode": self.mode, "num_speakers": self.num_speakers,
@@ -58,11 +60,21 @@ class JobManager:
             return self._analyzer
 
     def submit(self, path: Path | None, filename: str, mode: str, num_speakers: int | None = None,
-               language: str | None = None, fetch=None, source: dict | None = None) -> Job:
+               language: str | None = None, fetch=None, source: dict | None = None, genre: str | None = None) -> Job:
         """fetch: optional callable returning the media path, run on the worker before analysis
         (customer uploads are downloaded from R2 there, so the request returns at once)."""
         job = Job(id=uuid.uuid4().hex[:12], path=path, filename=filename, mode=mode, num_speakers=num_speakers,
-                  language=language, fetch=fetch, source=source)
+                  language=language, fetch=fetch, source=source, genre=genre)
+        with self._lock:
+            self._jobs[job.id] = job
+        self._pool.submit(self._run, job)
+        return job
+
+    def submit_reverify(self, report: dict) -> Job:
+        """Run the second check again on a finished report (in the background: it takes minutes)."""
+        name = (report.get("meta") or {}).get("filename") or "report"
+        job = Job(id=uuid.uuid4().hex[:12], path=None, filename=f"Second check · {name}", mode="reverify", report=report)
+        job.stage = "Waiting for the second check"
         with self._lock:
             self._jobs[job.id] = job
         self._pool.submit(self._run, job)
@@ -97,7 +109,7 @@ class JobManager:
                             "risk_score": o.get("risk_score"), "risk_level": o.get("risk_level"),
                             "language": m.get("language"), "source": m.get("source", "video")}
         with self._lock:
-            live = list(self._jobs.values())
+            live = [j for j in self._jobs.values() if j.report is None]   # re-checks update an existing report
         for j in live:
             row = rows.get(j.id, {})
             row.update({"id": j.id, "filename": j.filename, "status": j.status, "created": j.created,
@@ -138,6 +150,8 @@ class JobManager:
                 print(f"[job {job.id}] {job.progress * 100:5.1f}%  {base}", flush=True)
 
         job.status = "running"
+        if job.report is not None:
+            return self._run_reverify(job, progress)
         try:
             if job.fetch is not None:
                 job.stage = "Downloading the customer's file"
@@ -148,7 +162,7 @@ class JobManager:
             with self.model_lock:
                 result = self.analyzer.analyze(job.path, mode=job.mode, filename=job.filename,
                                                progress=progress, num_speakers=job.num_speakers,
-                                               language=job.language)
+                                               language=job.language, genre=job.genre)
             result["meta"]["job_id"] = job.id
             result["meta"]["stored_path"] = str(job.path)
             if job.source:
@@ -157,6 +171,25 @@ class JobManager:
             job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
             print(f"[job {job.id}] done in {result['meta'].get('processing_seconds', '?')}s", flush=True)
         except Exception as exc:  # report the failure to the UI instead of dying silently
+            traceback.print_exc()
+            job.status, job.error, job.stage = "error", str(exc), "Failed"
+        finally:
+            job.finished = time.time()
+
+    def _run_reverify(self, job: Job, progress) -> None:
+        try:
+            job.stage = "Loading the second-check model"
+            with self.model_lock:
+                result = self.analyzer.reverify(job.report, progress=progress)
+            orig = (result.get("meta") or {}).get("job_id")
+            if orig and re.fullmatch(r"[0-9a-f]{12}", str(orig)):     # keep the saved report in step
+                (self.s.results_dir / f"{orig}.json").write_text(json.dumps(result), encoding="utf-8")
+                with self._lock:
+                    if orig in self._jobs and self._jobs[orig].status == "done":
+                        self._jobs[orig].result = result
+            job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
+            job.report = {}            # free the copy; keeps it out of Recent analyses
+        except Exception as exc:
             traceback.print_exc()
             job.status, job.error, job.stage = "error", str(exc), "Failed"
         finally:

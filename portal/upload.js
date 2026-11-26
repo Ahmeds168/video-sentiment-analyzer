@@ -111,7 +111,7 @@
     let st = null;
     try {
       st = await api("/u/start", {
-        code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, notes: $("#notes").value, consent: true,
+        code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, genre: $("#genre").value, notes: $("#notes").value, consent: true,
         file: { name: f.name, size: f.size, type: f.type },
         contact: byOrder ? { name: $("#name").value, order: $("#order").value.trim() } : { name: $("#name").value, email: $("#email").value.trim() },
       });

@@ -111,8 +111,9 @@ class VideoAnalyzer:
             except Exception:
                 pass
         seg_dicts = [seg.as_dict() for seg in segments]
+        from .verify import context_block
         reviews, n = review_passages(self.verifier, records, seg_dicts, self.tax.categories, self.tax.scoring,
-                                     limit=self.s.verify_max, progress=p)
+                                     limit=self.s.verify_max, progress=p, context=context_block(meta))
         meta["second_check"] = {"model": self.verifier.model_name, "passages": n, "reviewed": len({id(r) for r in reviews.values()})}
         if not reviews:
             return records
@@ -210,9 +211,35 @@ class VideoAnalyzer:
                 for i in range(len(segments))]
 
     # ------------------------------------------------------------ full video
+    def reverify(self, report: dict, progress: Progress | None = None) -> dict:
+        """Run the second check again on a finished report, e.g. after the reviewer described the video
+        and its speakers. No other model runs: first-stage scores come from the stored raw outputs."""
+        p = progress or (lambda *_: None)
+        if not self.s.enable_verify:
+            raise RuntimeError("The second check is switched off on this server (SECOND_CHECK in Colab).")
+        from .verify import context_block, review_passages
+
+        cats, sc = self.tax.categories, self.tax.scoring
+        p(0.02, "Preparing the second check")
+        first = fusion.rescore_report(report, {}, cats, self.tax.groups, sc, visual_cfg=self.visual_cfg,
+                                      replace_reviews={})          # first-stage flags, without old verdicts
+        segs = first.get("segments") or []
+        seg_dicts = [{k: s[k] for k in ("text", "original_text", "speaker") if k in s} for s in segs]
+        meta = dict(report.get("meta") or {})
+        reviews, n = review_passages(self.verifier, segs, seg_dicts, cats, sc, limit=self.s.verify_max,
+                                     progress=lambda f, st: p(0.05 + 0.9 * f, st), context=context_block(meta))
+        by_id = {str(segs[i]["id"]): r for i, r in reviews.items()}
+        out = fusion.rescore_report(report, {}, cats, self.tax.groups, sc, visual_cfg=self.visual_cfg,
+                                    replace_reviews=by_id)
+        out["meta"]["second_check"] = {"model": self.verifier.model_name, "passages": n,
+                                       "reviewed": len({id(r) for r in reviews.values()}),
+                                       "with_context": bool(context_block(meta))}
+        p(1.0, "Done")
+        return out
+
     def analyze(self, path: str | Path, mode: str | None = None, filename: str | None = None,
                 progress: Progress | None = None, num_speakers: int | None = None,
-                language: str | None = None) -> dict:
+                language: str | None = None, genre: str | None = None) -> dict:
         mode = mode if mode in ("fast", "thorough") else self.s.mode
         p = progress or (lambda *_: None)
         t0 = time.time()
@@ -256,6 +283,7 @@ class VideoAnalyzer:
                            "visual_content": scan_frames},
             "models": self.s.model_names(),
             "speaker_separation": speaker_backend or "off",
+            **({"genre": genre} if genre and genre != "auto" else {}),
             "license_profile": self.s.license_profile,
             "credits": self.s.credits(),
         }

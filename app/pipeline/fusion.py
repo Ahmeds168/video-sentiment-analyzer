@@ -1038,15 +1038,51 @@ def _with_renamed(zs: dict) -> dict:
     return zs
 
 
+def apply_context_overrides(meta: dict, overrides: dict) -> dict:
+    """Reviewer context: {"genre": "commentary", "speaker:<id>:name": "...", "speaker:<id>:role": "journalist"}."""
+    from .verify import GENRES, ROLES
+
+    meta = dict(meta)
+    profiles = {k: dict(v) for k, v in (meta.get("speaker_profiles") or {}).items()}
+    for k, v in (overrides or {}).items():
+        k = str(k)
+        if k == "genre":
+            if v not in GENRES:
+                raise ValueError(f"genre must be one of {', '.join(GENRES)}, not {v!r}")
+            meta["genre"] = v
+        elif k.startswith("speaker:"):
+            parts = k.split(":")
+            if len(parts) != 3 or not re.fullmatch(r"[\w .-]{1,40}", parts[1]) or parts[2] not in ("name", "role"):
+                raise ValueError(f"speaker override must be speaker:<id>:name or speaker:<id>:role, not {k!r}")
+            value = " ".join(str(v).split())[:60]
+            if parts[2] == "role" and value and value not in ROLES:
+                raise ValueError(f"role must be one of {', '.join(ROLES)}, not {value!r}")
+            p = profiles.setdefault(parts[1], {})
+            if value:
+                p[parts[2]] = value
+            else:
+                p.pop(parts[2], None)
+            if not p:
+                profiles.pop(parts[1], None)
+    if profiles:
+        meta["speaker_profiles"] = profiles
+    else:
+        meta.pop("speaker_profiles", None)
+    return meta
+
+
 def rescore_report(report: dict, overrides: dict, categories: list[Category],
-                   groups: dict[str, str], s: ScoringSettings, visual_cfg: dict | None = None) -> dict:
+                   groups: dict[str, str], s: ScoringSettings, visual_cfg: dict | None = None,
+                   replace_reviews: dict | None = None) -> dict:
     """Apply reviewer attributions {segment_id: "quoted" | "own" | "auto"} and rebuild the report.
 
     Uses the raw scores stored in each segment, so no model has to run again."""
     segs = report.get("segments") or []
     if segs and "zero_shot" not in segs[0]:
         raise ValueError("This report was made by an older version and can't be re-scored. Analyse the video again.")
-    wanted = {str(k): v for k, v in (overrides or {}).items() if not str(k).startswith(("visual:", "label:"))}
+    context_keys = {k for k in (overrides or {}) if str(k) == "genre" or str(k).startswith("speaker:")}
+    wanted = {str(k): v for k, v in (overrides or {}).items()
+              if not str(k).startswith(("visual:", "label:")) and k not in context_keys}
     # flag labels from a reviewer: {"label:<segment id>:<category id>": "correct" | "false" | "auto"}
     label_over: dict[str, dict[str, str]] = {}
     known_cats = {c.id for c in categories}
@@ -1084,7 +1120,8 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
             "zero_shot_skipped": seg.get("zero_shot_skipped", False),
             "window": seg.get("window"), "context": seg.get("context"), "abuse_terms": seg.get("abuse_terms"),
             "attribution_override": None if choice == "auto" else choice,
-            "review": seg.get("review"),
+            # replace_reviews: a fresh second check ({segment id: review}; missing = none)
+            "review": seg.get("review") if replace_reviews is None else replace_reviews.get(sid),
             "labels": _merge_labels(seg.get("labels"), label_over.get(sid)),
         }
         rebuilt = build_segment(
@@ -1096,5 +1133,5 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
                 rebuilt[key] = seg[key]
         rebuilt["emotions"]["text"] = seg.get("emotions", {}).get("text")
         new.append(rebuilt)
-    meta = dict(report.get("meta") or {})
+    meta = apply_context_overrides(report.get("meta") or {}, {k: overrides[k] for k in context_keys})
     return build_report(meta, new, categories, groups, s, visual=visual, visual_cfg=visual_cfg)

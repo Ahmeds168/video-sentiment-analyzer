@@ -58,6 +58,10 @@ class ExtendIn(BaseModel):
     expires_in_minutes: int = Field(..., ge=5, le=366 * 24 * 60)
 
 
+class ReverifyIn(BaseModel):
+    report: dict
+
+
 class RescoreIn(BaseModel):
     report: dict
     overrides: dict[str, str] = Field(default_factory=dict)   # {segment_id: quoted | own | auto}
@@ -127,7 +131,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
 
     @app.post("/api/analyze")
     async def analyze(file: UploadFile = File(...), mode: str = Form("thorough"),
-                      num_speakers: int = Form(0), language: str = Form("auto")):
+                      num_speakers: int = Form(0), language: str = Form("auto"), genre: str = Form("auto")):
         ext = Path(file.filename or "").suffix.lower()
         if ext not in ALLOWED_EXT:
             raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}")
@@ -138,6 +142,9 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         from .pipeline.transcribe import LANGUAGES
         if language != "auto" and language not in LANGUAGES:
             raise HTTPException(400, f"language must be auto or one of {', '.join(LANGUAGES)}")
+        from .pipeline.verify import GENRES
+        if genre not in GENRES:
+            raise HTTPException(400, f"genre must be one of {', '.join(GENRES)}")
         dest = settings.upload_dir / f"{uuid.uuid4().hex}{ext}"
         limit = settings.max_upload_mb * 1024 * 1024
         size = 0
@@ -150,7 +157,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
                     raise HTTPException(413, f"File is larger than {settings.max_upload_mb} MB")
                 out.write(chunk)
         job = jobs.submit(dest, file.filename or dest.name, mode, num_speakers or None,
-                          None if language == "auto" else language)
+                          None if language == "auto" else language, genre=None if genre == "auto" else genre)
         return {"job_id": job.id, "status": job.status}
 
     @app.get("/api/jobs")
@@ -171,6 +178,17 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         if job is None or not job.path or not Path(job.path).is_file():
             raise HTTPException(404, "Media not found")
         return FileResponse(job.path)
+
+    @app.post("/api/reverify")
+    def reverify(body: ReverifyIn):
+        """Re-run the second check on a report (after describing the video and speakers). Poll /api/jobs/{id}."""
+        if settings.enable_verify is False:      # None = decided by the GPU when the model loads
+            raise HTTPException(400, "The second check is off on this server: tick SECOND_CHECK in Colab cell 2.")
+        segs = body.report.get("segments") or []
+        if not segs or "zero_shot" not in segs[0]:
+            raise HTTPException(400, "This report has no stored model scores, so it can't be checked again. Analyse the video again.")
+        job = jobs.submit_reverify(body.report)
+        return {"job_id": job.id, "status": job.status}
 
     @app.get("/api/labels/export")
     def export_labels():
@@ -320,7 +338,8 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
                           source={"intake": sub_id, "client": rec.get("client"),
                                   "email": (rec.get("contact") or {}).get("email"),
                                   "name": (rec.get("contact") or {}).get("name"),
-                                  "order": (rec.get("contact") or {}).get("order")})
+                                  "order": (rec.get("contact") or {}).get("order")},
+                          genre=rec.get("genre") if rec.get("genre") not in (None, "", "auto") else None)
         intake.mark(sub_id, status="analysing", job_id=job.id)
         return {"job_id": job.id}
 

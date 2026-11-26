@@ -61,6 +61,7 @@ async function publicRoom(request, env, size = 0) {
 }
 
 const MODES = new Set(["thorough", "fast"]);
+const GENRES = new Set(["auto", "commentary", "speech", "interview", "debate", "sermon", "satire", "vlog"]);
 const LANGUAGES = new Set(["auto", "ur", "pa", "hi", "en", "sd", "ps", "ar", "fa", "bn"]);
 
 const ID_RE = /^[a-f0-9]{24}$/;
@@ -217,6 +218,7 @@ async function start(request, env, origin) {
     filename: clean(file.name, 200), size, ext, part_size: PART_SIZE, parts: Math.ceil(size / PART_SIZE),
     language: LANGUAGES.has(body.language) ? body.language : "auto",
     speakers: Math.max(0, Math.min(10, Number(body.speakers) || 0)),
+    genre: GENRES.has(body.genre) ? body.genre : "auto",
     notes: clean(body.notes, 2000),
     contact: { name: clean(contact.name, 120), email: emailOk ? email : "", order, organisation: clean(contact.organisation, 160) },
     created_at: Math.floor(Date.now() / 1000),

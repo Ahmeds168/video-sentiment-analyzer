@@ -51,6 +51,18 @@
           <option value="ar">Arabic</option><option value="fa">Persian</option><option value="bn">Bengali</option>
         </select>
       </label>
+      <label class="spk-pick">Type of video
+        <select id="genre">
+          <option value="auto" selected>Not sure</option>
+          <option value="commentary">Political commentary / news analysis</option>
+          <option value="speech">Speech / rally</option>
+          <option value="interview">Interview</option>
+          <option value="debate">Debate</option>
+          <option value="sermon">Sermon / religious talk</option>
+          <option value="satire">Satire / comedy</option>
+          <option value="vlog">Vlog / personal video</option>
+        </select>
+      </label>
       <button id="go" class="btn primary" disabled>Analyze</button>
     </div>
     <p class="muted small">Speakers are separated automatically; pick a number if you know it for better accuracy. Language is set to Urdu by default (automatic detection often mistakes Urdu for Hindi); change it for other videos. Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
@@ -129,6 +141,29 @@
       <p class="muted small">Each voice is analysed separately. Tap a name to rename it.</p>
       <div id="speakers" class="grid speakers"></div>
     </div>
+
+    <div id="context" class="card context-card" hidden>
+      <h3>Video and speakers <span class="muted small">context for the second check</span></h3>
+      <p class="muted small">Say what kind of video this is and who is speaking. The second check uses it to tell analysis and reporting from endorsement. It never lowers a score because of who someone is or how well known they are: only the words count.</p>
+      <label class="spk-pick">Type of video
+        <select id="ctx-genre">
+          <option value="auto">Not sure</option>
+          <option value="commentary">Political commentary / news analysis</option>
+          <option value="speech">Speech / rally</option>
+          <option value="interview">Interview</option>
+          <option value="debate">Debate</option>
+          <option value="sermon">Sermon / religious talk</option>
+          <option value="satire">Satire / comedy</option>
+          <option value="vlog">Vlog / personal video</option>
+        </select>
+      </label>
+      <div id="ctx-speakers" class="ctx-speakers"></div>
+      <div class="ctx-actions">
+        <button id="ctx-save" class="btn">Save</button>
+        <button id="ctx-recheck" class="btn primary">Save and re-run second check</button>
+        <span id="ctx-status" class="muted small"></span>
+      </div>
+    </div><!-- /context -->
 
     <h2>Categories</h2>
     <p class="muted small">Bar length is the peak score in any segment. Tap a category to see the exact moments that triggered it.</p>

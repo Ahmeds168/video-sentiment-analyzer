@@ -214,3 +214,15 @@ canvas { max-height: 280px; }
 .lbl:disabled { opacity: .5; cursor: wait; }
 details.cleared { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
 details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+
+/* video and speakers context */
+.context-card { margin-top: 18px; }
+.context-card h3 { margin: 0 0 4px; }
+.ctx-speakers { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.ctx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ctx-row .who { min-width: 90px; }
+.ctx-row .field { flex: 1 1 180px; width: auto; }
+.ctx-row select { flex: 1 1 200px; }
+.ctx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.field { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.field:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }

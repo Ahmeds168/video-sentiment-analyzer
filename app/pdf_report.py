@@ -60,12 +60,17 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
     cell, cellb = P("c", fontSize=8.5, leading=11.5), P("cb", fontName=bold, fontSize=8.5, leading=11.5)
 
     meta, o = report.get("meta") or {}, report.get("overall") or {}
+    profiles = meta.get("speaker_profiles") or {}
+    from .pipeline.verify import GENRES, ROLES
+    name_of = lambda sid: (profiles.get(sid) or {}).get("name") or sid
+    role_of = lambda sid: ROLES.get((profiles.get(sid) or {}).get("role") or "", "")
     segs = report.get("segments") or []
     title = title or meta.get("filename") or "Analysis report"
     story = [Paragraph("SPECTRA · ANALYSIS REPORT", small), Spacer(1, 3), Paragraph(_t(title), h1)]
     bits = [f"Length {_time(meta.get('duration'))}" if meta.get("duration") else None,
             f"Language: {meta.get('language')}" + (" (translated to English)" if meta.get("translated") else "") if meta.get("language") else None,
             f"Speakers: {len(o.get('speakers') or [])}" if o.get("speakers") else None,
+            f"Type: {GENRES[meta['genre']][0]}" if meta.get("genre") in GENRES and meta.get("genre") != "auto" else None,
             f"Generated {time.strftime('%d %b %Y')}"]
     story.append(Paragraph(_t(" · ".join(b for b in bits if b)), small))
     if recipient:
@@ -118,7 +123,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
         story.append(Paragraph("Key moments", h2))
         for m in moments:
             e = m["e"]
-            who = f" · {_t(e.get('speaker'))}" if e.get("speaker") else ""
+            who = f" · {_t(name_of(e.get('speaker')))}" if e.get("speaker") else ""
             quoted = {"quoted": " · quoting others", "possibly_quoted": " · possibly quoting"}.get(e.get("attribution"), "")
             story.append(KeepTogether([
                 Paragraph(f"<b>{_time(e.get('start'))}</b>{who}{_t(quoted)} · {_t(', '.join(m['cats']))}", small),
@@ -134,7 +139,8 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
         rows = [[Paragraph(h, cellb) for h in ("Speaker", "Share of speech", "Risk", "Main concerns")]]
         for s in spk:
             tops = ", ".join(c["label"] for c in (s.get("top_categories") or []) if c.get("peak", 0) >= 0.35)[:120] or "none"
-            rows.append([Paragraph(_t(s.get("label") or s.get("id")), cell), Paragraph(f"{round(100 * (s.get('share') or 0))}%", cell),
+            label = name_of(s.get("id")) + (f" ({role_of(s.get('id'))})" if role_of(s.get("id")) else "")
+            rows.append([Paragraph(_t(label), cell), Paragraph(f"{round(100 * (s.get('share') or 0))}%", cell),
                          Paragraph(f"{_t(s.get('risk_score'))} ({_t(s.get('risk_level'))})", cell), Paragraph(_t(tops), cell)])
         t = Table(rows, colWidths=[30 * mm, 28 * mm, 25 * mm, None], repeatRows=1)
         t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -156,7 +162,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
             tags = sorted(((labels[k], v) for k, v in (s.get("categories") or {}).items() if k in labels and v >= 0.55),
                           key=lambda kv: -kv[1])[:3]
             tag = f" <font color='#d4313d' size=7.5>[{_t(', '.join(l for l, _ in tags))}]</font>" if tags else ""
-            who = f"<b>{_t(s.get('speaker'))}</b> " if s.get("speaker") and len(spk) > 1 else ""
+            who = f"<b>{_t(name_of(s.get('speaker')))}</b> " if s.get("speaker") and len(spk) > 1 else ""
             story.append(Paragraph(f"<font color='#6a6a73'>{_time(s.get('start'))}</font>  {who}{_t(s.get('text'))}{tag}", body))
         if any(s.get("original_text") for s in segs):
             story.append(Spacer(1, 4))

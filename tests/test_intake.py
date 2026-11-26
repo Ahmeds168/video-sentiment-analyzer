@@ -31,7 +31,7 @@ def _arrive(r2, media, sub_id="0123456789abcdef01234567", **extra):  # noqa: F81
     key = f"intake/files/{sub_id}/interview.mp4"
     r2.objects[key] = {"body": open(media, "rb").read(), "type": "video/mp4", "meta": {}}
     rec = {"id": sub_id, "code": "SPC-ABCDE-FGH23", "client": "ABC News", "key": key, "filename": "Interview 1.mp4",
-           "size": len(r2.objects[key]["body"]), "ext": ".mp4", "language": "ur", "speakers": 2, "notes": "Check 02:10",
+           "size": len(r2.objects[key]["body"]), "ext": ".mp4", "language": "ur", "speakers": 2, "genre": "commentary", "notes": "Check 02:10",
            "contact": {"name": "Ali", "email": "ali@example.com", "organisation": "ABC"}, "status": "new",
            "uploaded_at": int(time.time()), **extra}
     r2.put_object(Bucket="", Key=f"intake/submissions/{sub_id}.json", Body=json.dumps(rec).encode())
@@ -79,6 +79,7 @@ def test_inbox_analyse_and_delete(client, r2, media):  # noqa: F811
     assert meta["source_upload"]["email"] == "ali@example.com" and meta["source_upload"]["name"] == "Ali"
     job = client.app.state.jobs.get(job_id)
     assert job.language == "ur" and job.num_speakers == 2            # the customer's language and speakers are used
+    assert job.genre == "commentary"                                 # and the type of video they chose
     assert client.get(f"/api/jobs/{job_id}/media").status_code == 200
 
     row = client.get("/api/intake/submissions").json()["submissions"][0]

@@ -211,3 +211,77 @@ def test_compare_models_scores_agreement(tmp_path, capsys):
     text = capsys.readouterr().out
     assert "67%" in text and "2/2" in text and "1/1" in text     # 2 of 3 agree, caught 2 false, lost 1 real
     assert out.read_text().count("reported view") == 3
+
+
+def test_context_goes_into_the_prompt_with_the_identity_rule():
+    block = verify.context_block({"genre": "commentary", "speaker_profiles": {"Speaker 1": {"name": "Hamid Mir", "role": "journalist"}}})
+    assert "Political commentary" in block and "[Speaker 1] is Hamid Mir, journalist / political analyst" in block
+    assert "Never keep or reject a flag because of who the speaker is" in block
+    assert verify.context_block({}) is None and verify.context_block({"genre": "auto"}) is None
+    msgs = verify.build_prompt([{"text": "x"}], [], [], [{"id": "conspiracy", "label": "C", "description": "d"}], block)
+    assert msgs[1]["content"].startswith("About this video:\nType of video: Political commentary")
+
+
+def test_speaker_and_genre_overrides_are_saved_and_validated():
+    import pytest
+    rep = analyzer().analyze_text(f"{HATEFUL}. {NEUTRAL}.")
+    out = fusion.rescore_report(rep, {"genre": "commentary", "speaker:Speaker 1:name": "  Najam   Sethi ",
+                                      "speaker:Speaker 1:role": "journalist"}, TAX.categories, TAX.groups, S)
+    assert out["meta"]["genre"] == "commentary"
+    assert out["meta"]["speaker_profiles"] == {"Speaker 1": {"name": "Najam Sethi", "role": "journalist"}}
+    # scores depend on the words only: context alone changes nothing until the second check runs again
+    assert [s["categories"] for s in out["segments"]] == [s["categories"] for s in rep["segments"]]
+    cleared = fusion.rescore_report(out, {"speaker:Speaker 1:name": "", "speaker:Speaker 1:role": ""}, TAX.categories, TAX.groups, S)
+    assert "speaker_profiles" not in cleared["meta"]
+    for bad in ({"genre": "propaganda"}, {"speaker:Speaker 1:role": "saint"}, {"speaker:x:age": "40"}):
+        with pytest.raises(ValueError):
+            fusion.rescore_report(rep, bad, TAX.categories, TAX.groups, S)
+
+
+def test_reverify_uses_context_and_replaces_old_verdicts():
+    v = FakeVerifier(keep=True, view="own")
+    a = analyzer(v)
+    rep = a.analyze_text(f"{HATEFUL}. {NEUTRAL}.")
+    rep = fusion.rescore_report(rep, {"genre": "commentary", "speaker:Speaker 1:role": "journalist"}, TAX.categories, TAX.groups, S)
+    v.keep, v.view, v.calls = False, "quoted", []
+    out = a.reverify(rep)
+    assert v.calls and "About this video" in v.calls[0][0][1]["content"]
+    assert out["meta"]["second_check"]["with_context"] is True and out["meta"]["genre"] == "commentary"
+    seg = next(s for s in out["segments"] if "terrorists" in s["text"])
+    assert all(x["keep"] is False for x in seg["review"]["verdicts"].values())
+
+
+def test_reverify_api_runs_in_the_background(tmp_path, monkeypatch):
+    import time as _t
+    from fastapi.testclient import TestClient
+    from app import config
+    from app.main import create_app
+
+    monkeypatch.setenv("VSA_DATA_DIR", str(tmp_path / "data"))
+    config.get_settings.cache_clear()
+    v = FakeVerifier(keep=False)
+    client = TestClient(create_app(lambda: analyzer(v)))
+    rep = analyzer(FakeVerifier(keep=True)).analyze_text(f"{HATEFUL}. {NEUTRAL}.")
+    rep["meta"]["job_id"] = "abcdef123456"
+    job = client.post("/api/reverify", json={"report": rep}).json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/jobs/{job}").json()
+        if j["status"] in ("done", "error"):
+            break
+        _t.sleep(0.05)
+    assert j["status"] == "done", j.get("error")
+    assert (config.get_settings().results_dir / "abcdef123456.json").exists()      # saved over the original
+    assert all(r["id"] != job for r in client.get("/api/jobs").json()["jobs"])      # not listed as a new analysis
+    bad = client.post("/api/reverify", json={"report": {"segments": [{"text": "x"}]}})
+    assert bad.status_code == 400
+    config.get_settings.cache_clear()
+
+
+def test_customer_view_keeps_names_and_type():
+    from app.share import customer_report
+    rep = analyzer().analyze_text(f"{HATEFUL}.")
+    rep = fusion.rescore_report(rep, {"genre": "interview", "speaker:Speaker 1:name": "Barkha Dutt"}, TAX.categories, TAX.groups, S)
+    c = customer_report(rep)
+    assert c["meta"]["genre"] == "interview" and c["meta"]["speaker_profiles"]["Speaker 1"]["name"] == "Barkha Dutt"
+    from app.pdf_report import build_pdf
+    assert build_pdf(rep)[:4] == b"%PDF"

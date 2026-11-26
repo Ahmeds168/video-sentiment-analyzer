@@ -35,12 +35,13 @@ def viewer_markup() -> tuple[str, str]:
         r'\s*<button id="share-btn"[^>]*>.*?</button>',
         r'\s*<button id="pdf"[^>]*>.*?</button>',
         r'\s*<label id="attach".*?</label>',
+        r'\s*<div id="context".*?<!-- /context -->',
     ]
     for pat in admin_only:
         results = re.sub(pat, "", results, flags=re.S)
     results = results.replace(" Tap a name to rename it.", "")
     results = results.replace('<button id="dl" class="btn">', '<button id="dl" class="btn" hidden>')
-    for needle in ('id="again"', 'id="share-btn"', 'id="attach"', 'id="pdf"'):
+    for needle in ('id="again"', 'id="share-btn"', 'id="attach"', 'id="pdf"', 'id="context"'):
         assert needle not in results, needle
     return results, dialog
 
