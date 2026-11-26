@@ -195,3 +195,14 @@ def test_old_reports_keep_their_conspiracy_score_when_rescored():
     old = {"This text promotes a conspiracy theory.": 0.9}
     con = next(c for c in TAX.categories if c.id == "conspiracy")
     assert fusion._with_renamed(old)[con.hypotheses[0]] == 0.9
+
+
+def test_explicit_view_description_is_at_least_possibly_a_quote():
+    rs = next(c for c in TAX.categories if c.id == "reported_speech")
+    zs = {rs.hypotheses[0]: 0.17, rs.opposite[0]: 0.97}        # the model reads the translation as opinion
+    assert fusion.quote_strength(ESTAB_EN, ESTAB_EN, ESTAB_UR) == 2
+    assert fusion.quote_strength("they said we would get jobs", "they said we would get jobs") == 1
+    strong = fusion.score_categories(ESTAB_EN, {}, zs, TAX.categories, S, quote_cue=2)
+    weak = fusion.score_categories(ESTAB_EN, {}, zs, TAX.categories, S, quote_cue=1)
+    assert fusion.attribution_of(strong["reported_speech"], S) == "possibly_quoted"
+    assert fusion.attribution_of(weak["reported_speech"], S) == "own"

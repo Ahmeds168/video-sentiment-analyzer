@@ -56,6 +56,9 @@ class ScoringSettings:
     # A sentence with no quoting words ("they say", "according to", "kehte hain"...) is rarely a
     # quote: the quoting score is multiplied by this when none are found.
     reported_speech_no_cue: float = 0.6
+    # An explicit "they put forward the view that ..." in the sentence itself means it is at least
+    # possibly a described view, even when the model reads the (often flattened) translation as opinion.
+    reported_speech_cue_floor: float = 0.45
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult", "abuse_native")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
@@ -322,6 +325,25 @@ def has_quote_cue(*texts: str | None) -> bool:
     return any(t and QUOTE_CUES.search(t) for t in texts)
 
 
+# Phrases that can only introduce someone else's position (not "they said", which people also use
+# in their own arguments): the view / narrative / argument is that ..., according to ...
+STRONG_QUOTE_CUES = re.compile(
+    r"\bthe (?:view|argument|narrative|position|stance|theory)(?: (?:given|put forward|presented|being pushed))? (?:is|was) that\b"
+    r"|\b(?:his|her|their) (?:view|argument|narrative|position|stance) (?:is|was)\b"
+    r"|\b(?:gave|given|put forward|presented|pushed) (?:a|an|the|this) (?:[\w-]+ )?(?:view|narrative|argument)\b"
+    r"|\baccording to\b|\bview diya\b|\bnazriya (?:diya|pesh)\b|\bke mutabiq\b|\bka (?:mauqif|mauqaf|bayania|kehna)\b"
+    r"|ویو دیا|نظریہ دیا|نظریہ پیش|کا موقف|کا بیانیہ|بیانیہ دیا|کے مطابق|کا کہنا"
+    r"|के मुताबिक|के अनुसार|का कहना",
+    re.IGNORECASE)
+
+
+def quote_strength(context: str | None, *own: str | None) -> int:
+    """2 = a sentence itself explicitly describes someone's view; 1 = quoting words nearby; 0 = none."""
+    if any(t and STRONG_QUOTE_CUES.search(t) for t in own):
+        return 2
+    return 1 if has_quote_cue(context, *own) else 0
+
+
 ATTRIBUTIONS = ("own", "possibly_quoted", "quoted")
 
 
@@ -344,7 +366,10 @@ def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
     counter = _zs_cat("counter_speech", zs, categories, s) * (1.0 - 0.8 * corroboration)
     if reported_override is None:
         reported = _zs_cat("reported_speech", zs, categories, s)
-        if not (has_quote_cue(text) if quote_cue is None else quote_cue):
+        cue = has_quote_cue(text) if quote_cue is None else quote_cue
+        if cue == 2:
+            reported = max(reported, s.reported_speech_cue_floor)
+        if not cue:
             # No quoting words: short claims and predictions often read as "not my opinion" to the
             # model. Weigh it against the own-view reading and discount it.
             own = _zs_opposite("reported_speech", zs, categories, s)
@@ -424,7 +449,7 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
     forced = {"quoted": 1.0, "own": 0.0}.get(override) if override else None
     cats = score_categories(context, text_out.get("signals", {}),
                             text_out.get("zero_shot", {}), categories, s, reported_override=forced,
-                            quote_cue=has_quote_cue(context, seg.get("original_text")))
+                            quote_cue=quote_strength(context, seg["text"], seg.get("original_text")))
     if forced is None:
         attribution, source = attribution_of(cats.get("reported_speech", 0.0), s), "auto"
     else:
@@ -922,6 +947,10 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
 RENAMED_HYPOTHESES = {
     "This text claims that a secret group is covertly plotting events or hiding the truth from the public.":
         "This text promotes a conspiracy theory.",
+    # older reports have no "openly criticises an institution" score; the government-criticism
+    # score is the closest stored reading
+    "This text openly criticises a government, political party, army or other institution for its actions.":
+        "The speaker criticizes the government, ministers or politicians.",
 }
 
 

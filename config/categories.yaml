@@ -30,6 +30,7 @@ settings:
   counter_speech_dampening: 0.8   # condemning hate is not hate (unless the language itself is hateful)
   reported_speech_dampening: 0.5  # quoting/describing a view is not holding it
   reported_speech_no_cue: 0.6     # no quoting words ("they say", "according to", "kehte hain") -> quote score x 0.6
+  reported_speech_cue_floor: 0.45 # "the view given is that", "ان کا موقف" in the sentence -> at least "possibly quoting"
   corroborate_keys: [identity_attack, hate, toxicity, insult, abuse_native]
   modality_weights: {text: 0.5, audio: 0.25, face: 0.25}
   risk_groups: [hate, harm]
