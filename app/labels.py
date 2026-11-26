@@ -15,7 +15,10 @@ def _rows_for(report: dict, categories, s, source: str) -> list[dict]:
     meta = report.get("meta") or {}
     by_id = {c.id: c for c in categories}
     rows = []
-    for seg in report.get("segments") or []:
+    segs = report.get("segments") or []
+    pos = {s["id"]: i for i, s in enumerate(segs)}
+    slim = lambda s: {k: s[k] for k in ("text", "original_text", "speaker") if s.get(k)}
+    for seg in segs:
         labels = seg.get("labels") or {}
         verdicts = (seg.get("review") or {}).get("verdicts") or {}
         cids = [c for c in dict.fromkeys([*labels, *verdicts]) if c in by_id]
@@ -29,6 +32,12 @@ def _rows_for(report: dict, categories, s, source: str) -> list[dict]:
             first = fusion.score_categories(
                 context, seg.get("signals") or {}, fusion._with_renamed(seg["zero_shot"]), categories, s,
                 reported_override=forced, quote_cue=fusion.quote_strength(context, seg["text"], seg.get("original_text")))
+        # the passage as the second check saw it: its context window, plus 3 segments either side
+        w = seg.get("window")
+        idx = [i for i, s in enumerate(segs) if w is not None and s.get("window") == w] or [pos[seg["id"]]]
+        lo, hi = min(idx), max(idx)
+        passage = {"passage": [slim(s) for s in segs[lo:hi + 1]], "before": [slim(s) for s in segs[max(0, lo - 3):lo]],
+                   "after": [slim(s) for s in segs[hi + 1:hi + 4]]}
         for cid in cids:
             v = verdicts.get(cid) or {}
             rows.append({
@@ -44,6 +53,7 @@ def _rows_for(report: dict, categories, s, source: str) -> list[dict]:
                 "language": meta.get("language"),
                 "zero_shot_model": (meta.get("models") or {}).get("zero_shot"),
                 "second_check_model": (meta.get("second_check") or {}).get("model"),
+                **passage,
             })
     return rows
 

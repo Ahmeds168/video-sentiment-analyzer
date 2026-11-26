@@ -113,7 +113,7 @@ class VideoAnalyzer:
         seg_dicts = [seg.as_dict() for seg in segments]
         reviews, n = review_passages(self.verifier, records, seg_dicts, self.tax.categories, self.tax.scoring,
                                      limit=self.s.verify_max, progress=p)
-        meta["second_check"] = {"model": self.s.verify_model, "passages": n, "reviewed": len({id(r) for r in reviews.values()})}
+        meta["second_check"] = {"model": self.verifier.model_name, "passages": n, "reviewed": len({id(r) for r in reviews.values()})}
         if not reviews:
             return records
         for i, review in reviews.items():

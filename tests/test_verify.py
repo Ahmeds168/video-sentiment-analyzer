@@ -142,3 +142,72 @@ def test_label_export_and_evaluation(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "All categories" in out and "100%" in out      # one correct first-stage flag
     config.get_settings.cache_clear()
+
+
+def test_presets_and_licences():
+    from app.config import MODEL_LICENSES
+    for repo in verify.PRESETS.values():
+        assert MODEL_LICENSES[repo]["commercial"] is True
+    assert verify.resolve_model("Qwen3.5-9B") == "Qwen/Qwen3.5-9B"
+    assert verify.resolve_model("org/custom") == "org/custom"
+    s = Settings(device="cpu", enable_verify=True, verify_model="gemma4-e4b")
+    assert s.model_names()["flag_check"] == "google/gemma-4-E4B-it"
+    assert any(c["model"] == "google/gemma-4-E4B-it" and c["commercial"] for c in s.credits())
+
+
+def test_thinking_blocks_are_ignored():
+    raw = '<think>The speaker says "they claim"...</think>{"speaker_view": "quoted", "verdicts": {"conspiracy": {"keep": false, "reason": "r"}}}'
+    assert verify.parse_response(raw, ["conspiracy"])["speaker_view"] == "quoted"
+
+
+def test_worker_process_protocol(tmp_path, monkeypatch):
+    """The app talks to a separate Python over stdin/stdout; the worker keeps serving after an error."""
+    import io
+    import sys
+    from app.pipeline import verify_worker
+
+    class Fake:
+        def __init__(self, name, device): pass
+        def generate(self, messages, n):
+            if messages == "boom":
+                raise ValueError("bad input")
+            return '{"speaker_view": "own", "verdicts": {"x": {"keep": true, "reason": "ok"}}}'
+    monkeypatch.setattr(verify, "LocalModel", Fake)
+    stdin = io.StringIO(json.dumps({"messages": "boom"}) + "\n" + json.dumps({"messages": [{"role": "user", "content": "hi"}]}) + "\n")
+    stdout = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.setattr(sys, "stdout", stdout)
+    verify_worker.main("fake/model")
+    replies = [json.loads(x) for x in stdout.getvalue().splitlines()]
+    assert "bad input" in replies[0]["error"] and '"keep": true' in replies[1]["raw"]
+
+    # the client side, against a stand-in worker program
+    fake = tmp_path / "fakepython"
+    fake.write_text("#!/bin/sh\nwhile read line; do echo '{\"raw\": \"{\\\\\"speaker_view\\\\\": \\\\\"quoted\\\\\", \\\\\"verdicts\\\\\": {\\\\\"x\\\\\": {\\\\\"keep\\\\\": false, \\\\\"reason\\\\\": \\\\\"r\\\\\"}}}\"}'; done\n")
+    fake.chmod(0o755)
+    v = verify.Verifier(Settings(device="cpu", verify_python=str(fake)), "cpu", model_name="qwen3.5-9b")
+    assert isinstance(v._backend, verify.WorkerModel) and v.model_name == "Qwen/Qwen3.5-9B"
+    assert v.review([{"role": "user", "content": "x"}], ["x"]) == {"speaker_view": "quoted", "verdicts": {"x": {"keep": False, "reason": "r"}}}
+    v.close()
+
+
+def test_compare_models_scores_agreement(tmp_path, capsys):
+    import runpy
+    mod = runpy.run_path("scripts/compare_models.py")
+    con = next(c for c in TAX.categories if c.id == "conspiracy")
+    rows = [{"file": "a", "job_id": "j", "segment_id": i, "category": "conspiracy", "label": lab, "text": f"t{i}",
+             "passage": [{"text": f"passage {i}"}], "before": [], "after": []}
+            for i, lab in enumerate(["false", "false", "correct"])]
+    path = tmp_path / "l.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    class RejectAll:
+        def __init__(self, mid): self.mid = mid
+        def generate(self, msgs, n):
+            assert con.hypotheses[0] in msgs[1]["content"]
+            return '{"speaker_view": "quoted", "verdicts": {"conspiracy": {"keep": false, "reason": "reported view"}}}'
+    out = tmp_path / "res.csv"
+    assert mod["main"]([str(path), "--models", "qwen2.5-7b", "--out", str(out)], model_factory=RejectAll) == 0
+    text = capsys.readouterr().out
+    assert "67%" in text and "2/2" in text and "1/1" in text     # 2 of 3 agree, caught 2 false, lost 1 real
+    assert out.read_text().count("reported view") == 3

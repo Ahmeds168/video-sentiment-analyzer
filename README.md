@@ -82,7 +82,16 @@ and whether the speaker is giving their own view or reporting someone else's.
 
 - A rejected flag keeps a quarter of its score, so it normally drops below the flag level. The report
   lists it under "cleared by the second check" with the reason, and you can overrule it.
-- Turn it off with the **SECOND_CHECK** box in Colab, or `VSA_ENABLE_VERIFY=0`. Choose another model with `VSA_VERIFY_MODEL`.
+- Turn it off with the **SECOND_CHECK** box in Colab, or `VSA_ENABLE_VERIFY=0`.
+- Choose the model with **SECOND_CHECK_MODEL** in Colab, or `VSA_VERIFY_MODEL`: `qwen2.5-7b` (default),
+  `qwen3.5-9b` (Qwen3.5-9B, newer) or `gemma4-e4b` (Gemma 4 E4B, Google), all Apache-2.0, or any Hugging Face repo id.
+  The newer two need transformers 5 while Spectra is pinned to 4, so they run in a separate worker process
+  with their own libraries (`scripts/setup_llm_env.sh`, `VSA_VERIFY_PYTHONPATH`); Colab sets this up for you.
+
+**Which model is best for your videos?** The optional Colab cell *Compare second-check models* (or
+`python scripts/compare_models.py labels.jsonl --models qwen2.5-7b qwen3.5-9b gemma4-e4b` on a GPU) runs every
+moment you labelled through each model and reports how often each agrees with you, how many false flags it
+caught and how many real flags it would have hidden.
 
 **Your labels are the test set.** In each flag's dialog, mark moments **✓ Correct** or **✗ False flag**.
 A false flag leaves the report, a correct one stays even if the second check rejected it. Then use

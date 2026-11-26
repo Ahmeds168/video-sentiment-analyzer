@@ -8,7 +8,8 @@ whether the passage itself really does what the category describes.
 
 Default model: Qwen2.5-7B-Instruct (Apache-2.0, multilingual) as Unsloth's ready-made 4-bit copy
 (unsloth/Qwen2.5-7B-Instruct-bnb-4bit, about 5.5 GB instead of 15 GB to download), so it fits a
-Colab T4 next to the other models. Only flagged passages are checked (at most
+Colab T4 next to the other models. PRESETS lists the alternatives Spectra can switch to; newer ones
+(Qwen3.5, Gemma 4) need transformers 5 and run in a separate worker process (verify_worker.py). Only flagged passages are checked (at most
 VSA_VERIFY_MAX per video), so a 10-minute video adds a few minutes at most.
 """
 from __future__ import annotations
@@ -73,7 +74,8 @@ def parse_response(raw: str, category_ids: list[str]) -> dict | None:
     """Pull the JSON verdict out of the model's reply; None if it can't be read."""
     if not raw:
         return None
-    text = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.MULTILINE).strip()
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL)        # reasoning models' scratchpad
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
     start = text.find("{")
     if start < 0:
         return None
@@ -108,49 +110,169 @@ def parse_response(raw: str, category_ids: list[str]) -> dict | None:
     return {"speaker_view": view if view in ("own", "quoted", "unclear") else "unclear", "verdicts": verdicts}
 
 
-class Verifier:
-    """Loads the language model on first use; generation is greedy so results are repeatable."""
+# Short names for the models Spectra has been set up to try (VSA_VERIFY_MODEL takes these or any repo id).
+PRESETS = {
+    "qwen2.5-7b": "unsloth/Qwen2.5-7B-Instruct-bnb-4bit",   # default: ready-made 4-bit, transformers 4
+    "qwen3.5-9b": "Qwen/Qwen3.5-9B",                        # newer, needs transformers 5 (run it in a worker)
+    "gemma4-e4b": "google/gemma-4-E4B-it",                  # Google, 140+ languages, needs transformers 5
+}
 
-    def __init__(self, settings, device: str):
-        self.s = settings
-        self.device = device
-        self.model_name = settings.verify_model
-        self._tok = None
-        self._model = None
+
+def resolve_model(name: str) -> str:
+    return PRESETS.get((name or "").strip().lower(), name)
+
+
+class LocalModel:
+    """A chat model loaded in this process. Handles plain text models and the newer
+    text-and-image models (Qwen3.5, Gemma 4), which load through a different class."""
+
+    def __init__(self, model_name: str, device: str):
+        self.model_name, self.device = model_name, device
+        self._tok = self._proc = self._model = None
 
     def _load(self):
         if self._model is not None:
             return
         import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        import transformers as T
 
+        name = self.model_name
         kwargs = {}
-        if "bnb-4bit" in self.model_name.lower():     # already 4-bit: the repo carries its own settings
+        if "bnb-4bit" in name.lower():              # already 4-bit: the repo carries its own settings
             kwargs["device_map"] = "cuda" if self.device == "cuda" else "cpu"
         elif self.device == "cuda":
+            # Gemma overflows in float16 on older GPUs such as the T4 (no bfloat16): compute in float32
+            compute = torch.float32 if "gemma" in name.lower() else torch.float16
             try:
-                from transformers import BitsAndBytesConfig
-
-                kwargs["quantization_config"] = BitsAndBytesConfig(
-                    load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)
-                kwargs["device_map"] = "cuda"
-            except Exception:  # bitsandbytes missing: half precision still fits on larger GPUs
-                kwargs.update(torch_dtype=torch.float16, device_map="cuda")
-        self._tok = AutoTokenizer.from_pretrained(self.model_name)
-        self._model = AutoModelForCausalLM.from_pretrained(self.model_name, **kwargs)
+                kwargs["quantization_config"] = T.BitsAndBytesConfig(
+                    load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=compute)
+            except Exception:
+                kwargs["torch_dtype"] = torch.float16
+            kwargs["device_map"] = "cuda"
+        try:
+            self._tok = T.AutoTokenizer.from_pretrained(name)
+        except Exception:
+            self._tok = None
+        order = ["AutoModelForCausalLM", "AutoModelForImageTextToText", "AutoModelForMultimodalLM"]
+        try:   # text-and-image checkpoints (Qwen3.5, Gemma 4) load with their own class, or weights may not match
+            archs = T.AutoConfig.from_pretrained(name).architectures or []
+            if any("ConditionalGeneration" in a for a in archs):
+                order = order[1:] + order[:1]
+        except Exception:
+            pass
+        classes = [getattr(T, c) for c in order if hasattr(T, c)]
+        last = None
+        for cls in classes:
+            try:
+                self._model = cls.from_pretrained(name, **kwargs)
+                break
+            except (ValueError, KeyError, TypeError) as exc:   # not a plain text model: try the multimodal class
+                last = exc
+        if self._model is None:
+            raise last or RuntimeError(f"could not load {name}")
+        if self._tok is None or not getattr(self._tok, "chat_template", None):
+            self._proc = T.AutoProcessor.from_pretrained(name)
+            self._tok = getattr(self._proc, "tokenizer", self._tok)
         self._model.eval()
+
+    def _prompt(self, messages: list[dict]) -> str:
+        opts = dict(tokenize=False, add_generation_prompt=True, enable_thinking=False)   # no long reasoning
+        try:
+            return self._tok.apply_chat_template(messages, **opts)
+        except Exception:
+            # multimodal chat templates want content as a list of parts
+            parts = [{"role": m["role"], "content": [{"type": "text", "text": m["content"]}]} for m in messages]
+            return (self._proc or self._tok).apply_chat_template(parts, **opts)
+
+    def generate(self, messages: list[dict], max_new_tokens: int) -> str:
+        self._load()
+        import torch
+
+        prompt = self._prompt(messages)
+        inputs = self._tok(prompt, return_tensors="pt", add_special_tokens=False).to(self._model.device)
+        with torch.no_grad():
+            out = self._model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False,
+                                       pad_token_id=self._tok.pad_token_id or self._tok.eos_token_id)
+        return self._tok.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+
+    def close(self):
+        self._model = self._tok = self._proc = None
+        try:
+            import gc
+            import torch
+            gc.collect()
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+class WorkerModel:
+    """The same model, run by another Python (VSA_VERIFY_PYTHON) in its own process.
+
+    Newer models need transformers 5 while the rest of Spectra is pinned to 4; Colab sets up a small
+    separate environment for the second check and this talks to it over stdin/stdout."""
+
+    def __init__(self, model_name: str, python: str, hf_home: str | None = None, pythonpath: str | None = None):
+        self.model_name, self.python, self.hf_home, self.pythonpath = model_name, python, hf_home, pythonpath
+        self._proc = None
+
+    def _start(self):
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        import os
+        import subprocess
+        from pathlib import Path
+
+        env = dict(os.environ)
+        root = Path(__file__).resolve().parents[2]
+        if self.hf_home:
+            env["HF_HOME"] = self.hf_home
+        # newer libraries first, then the app itself
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (self.pythonpath, str(root), env.get("PYTHONPATH")) if p)
+        self._proc = subprocess.Popen([self.python, "-m", "app.pipeline.verify_worker", self.model_name],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=root, env=env)
+
+    def generate(self, messages: list[dict], max_new_tokens: int) -> str:
+        self._start()
+        self._proc.stdin.write(json.dumps({"messages": messages, "max_new_tokens": max_new_tokens}) + "\n")
+        self._proc.stdin.flush()
+        line = self._proc.stdout.readline()
+        if not line:
+            raise RuntimeError("the second-check worker stopped (see the log above)")
+        reply = json.loads(line)
+        if reply.get("error"):
+            raise RuntimeError(reply["error"])
+        return reply.get("raw", "")
+
+    def close(self):
+        if self._proc is not None:
+            try:
+                self._proc.stdin.close()
+                self._proc.wait(timeout=30)
+            except Exception:
+                self._proc.kill()
+            self._proc = None
+
+
+class Verifier:
+    """Asks the model about one passage; generation is greedy so results are repeatable."""
+
+    def __init__(self, settings, device: str, model_name: str | None = None):
+        self.s = settings
+        self.device = device
+        self.model_name = resolve_model(model_name or settings.verify_model)
+        python = getattr(settings, "verify_python", None)
+        pythonpath = getattr(settings, "verify_pythonpath", None)
+        if python or pythonpath:
+            import sys
+            self._backend = WorkerModel(self.model_name, python or sys.executable,
+                                        getattr(settings, "verify_hf_home", None), pythonpath)
+        else:
+            self._backend = LocalModel(self.model_name, device)
 
     def review(self, messages: list[dict], category_ids: list[str]) -> dict | None:
         try:
-            self._load()
-            import torch
-
-            prompt = self._tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-            inputs = self._tok(prompt, return_tensors="pt").to(self._model.device)
-            with torch.no_grad():
-                out = self._model.generate(**inputs, max_new_tokens=min(400, 60 + 60 * len(category_ids)),
-                                           do_sample=False, pad_token_id=self._tok.eos_token_id)
-            raw = self._tok.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+            raw = self._backend.generate(messages, min(400, 60 + 60 * len(category_ids)))
             result = parse_response(raw, category_ids)
             if result is None:
                 log.warning("verifier reply could not be read: %r", raw[:300])
@@ -158,6 +280,9 @@ class Verifier:
         except Exception:
             log.exception("verifier failed")
             return None
+
+    def close(self):
+        self._backend.close()
 
 
 def review_passages(verifier, records: list[dict], segments: list[dict], categories, s,

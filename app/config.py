@@ -65,6 +65,8 @@ MODEL_LICENSES = {
                                  "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct"},
     "unsloth/Qwen2.5-7B-Instruct-bnb-4bit": {"license": "Apache-2.0 (4-bit copy of Qwen2.5-7B-Instruct)", "commercial": True,
                                              "url": "https://huggingface.co/unsloth/Qwen2.5-7B-Instruct-bnb-4bit"},
+    "Qwen/Qwen3.5-9B": {"license": "Apache-2.0", "commercial": True, "url": "https://huggingface.co/Qwen/Qwen3.5-9B"},
+    "google/gemma-4-E4B-it": {"license": "Apache-2.0", "commercial": True, "url": "https://huggingface.co/google/gemma-4-E4B-it"},
     "pyannote/speaker-diarization-3.1": {"license": "MIT", "commercial": True,
                                          "url": "https://huggingface.co/pyannote/speaker-diarization-3.1"},
 }
@@ -129,6 +131,11 @@ class Settings:
     enable_verify: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_VERIFY"))
     verify_model: str = field(default_factory=lambda: _env("VERIFY_MODEL", "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"))
     verify_max: int = field(default_factory=lambda: int(_env("VERIFY_MAX", "40")))   # passages per video
+    # run the second check with another Python (its own transformers), e.g. /content/llm-env/bin/python
+    verify_python: str | None = field(default_factory=lambda: os.getenv("VSA_VERIFY_PYTHON") or None)
+    verify_hf_home: str | None = field(default_factory=lambda: os.getenv("VSA_VERIFY_HF_HOME") or None)
+    # or the same Python with newer libraries put first on its path (scripts/setup_llm_env.sh)
+    verify_pythonpath: str | None = field(default_factory=lambda: os.getenv("VSA_VERIFY_PYTHONPATH") or None)
 
     def __post_init__(self):
         if self.license_profile not in ("research", "commercial"):
@@ -165,8 +172,12 @@ class Settings:
             "native_abuse": "Spectra abuse word list (Urdu/Punjabi/Hindi)" if self.enable_native_abuse else "off",
             "visual_content": self.visual_content_model if self.enable_visual_content else "off",
             "nudity_check": self.nsfw_model if self.enable_visual_content and self.nsfw_model != "off" else "off",
-            "flag_check": self.verify_model if self.enable_verify else "off",
+            "flag_check": self.verify_model_id() if self.enable_verify else "off",
         }
+
+    def verify_model_id(self) -> str:
+        from .pipeline.verify import resolve_model
+        return resolve_model(self.verify_model)
 
     def credits(self) -> list[dict]:
         """Every model in use, with its licence and any attribution the licence requires."""
