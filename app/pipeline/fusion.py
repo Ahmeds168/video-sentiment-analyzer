@@ -917,6 +917,22 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
 # --------------------------------------------------------------------------
 # Reviewer corrections
 # --------------------------------------------------------------------------
+# Hypotheses that were reworded: older reports store scores under the old wording, so re-scoring
+# (reviewer corrections) reuses them instead of reading the category as zero.
+RENAMED_HYPOTHESES = {
+    "This text claims that a secret group is covertly plotting events or hiding the truth from the public.":
+        "This text promotes a conspiracy theory.",
+}
+
+
+def _with_renamed(zs: dict) -> dict:
+    zs = dict(zs)
+    for new, old in RENAMED_HYPOTHESES.items():
+        if new not in zs and old in zs:
+            zs[new] = zs[old]
+    return zs
+
+
 def rescore_report(report: dict, overrides: dict, categories: list[Category],
                    groups: dict[str, str], s: ScoringSettings, visual_cfg: dict | None = None) -> dict:
     """Apply reviewer attributions {segment_id: "quoted" | "own" | "auto"} and rebuild the report.
@@ -949,7 +965,7 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
         choice = wanted.get(sid, current or "auto")
         text_out = {
             "sentiment": seg.get("sentiment"), "emotions": seg.get("emotions_raw"),
-            "signals": seg.get("signals", {}), "zero_shot": seg.get("zero_shot", {}),
+            "signals": seg.get("signals", {}), "zero_shot": _with_renamed(seg.get("zero_shot") or {}),
             "zero_shot_skipped": seg.get("zero_shot_skipped", False),
             "window": seg.get("window"), "context": seg.get("context"), "abuse_terms": seg.get("abuse_terms"),
             "attribution_override": None if choice == "auto" else choice,

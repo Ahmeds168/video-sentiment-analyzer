@@ -189,3 +189,9 @@ def test_open_criticism_is_not_a_conspiracy_theory():
     open_ = fusion.score_categories(ESTAB_EN, {}, {con.hypotheses[0]: 0.99, con.opposite[0]: 0.95}, TAX.categories, S)
     assert secret["conspiracy"] >= 0.7
     assert open_["conspiracy"] < 0.35       # below the flag threshold: open criticism plus a described view
+
+
+def test_old_reports_keep_their_conspiracy_score_when_rescored():
+    old = {"This text promotes a conspiracy theory.": 0.9}
+    con = next(c for c in TAX.categories if c.id == "conspiracy")
+    assert fusion._with_renamed(old)[con.hypotheses[0]] == 0.9
