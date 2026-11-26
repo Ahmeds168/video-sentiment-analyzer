@@ -160,3 +160,32 @@ def test_quote_cue_words():
     assert fusion.has_quote_cue("they teach that a woman is a sex doll")
     assert not fusion.has_quote_cue("money wont matter in 2030")
     assert not fusion.has_quote_cue("I think money won't matter")         # own opinion, not a quote
+
+
+# Real false flag (Nov 2026): a speaker describing an anti-establishment view was scored 0.99 conspiracy.
+ESTAB_EN = ("The view given is that from 1947 onwards, whatever the Prime Minister is in Pakistan, he is caught and "
+            "thrown into jail and then he is made a part of the government, and they are making us fall.")
+ESTAB_UR = "تیسرا انہوں نے ایک انٹی اسٹیبلشمنٹ ایک ویو دیا ہے وہ ویو یہ دیا ہے کہ انیس سو سنتالیس سے لے کے آپ پاکستان کو دیکھ لیں"
+
+
+@pytest.mark.parametrize("text", [
+    ESTAB_EN, ESTAB_UR, "They gave an anti-establishment view of history.", "Their argument is that the army runs everything.",
+    "the narrative being pushed is that elections are fixed", "un ka mauqif yeh hai ke", "ان کا بیانیہ یہ ہے کہ",
+])
+def test_describing_a_view_is_a_quote_cue(text):
+    assert fusion.has_quote_cue(text)
+
+
+@pytest.mark.parametrize("text", ["I think the view from the top is great", "This is my view.", "nazriya pakistan"])
+def test_own_view_words_are_not_quote_cues(text):
+    assert not fusion.has_quote_cue(text)
+
+
+def test_open_criticism_is_not_a_conspiracy_theory():
+    con = next(c for c in TAX.categories if c.id == "conspiracy")
+    assert con.opposite and con.opposite[0] in fusion.all_hypotheses(TAX.categories)
+    secret = fusion.score_categories("They are secretly controlling everything.", {}, {con.hypotheses[0]: 0.99, con.opposite[0]: 0.05},
+                                     TAX.categories, S)
+    open_ = fusion.score_categories(ESTAB_EN, {}, {con.hypotheses[0]: 0.99, con.opposite[0]: 0.95}, TAX.categories, S)
+    assert secret["conspiracy"] >= 0.7
+    assert open_["conspiracy"] < 0.35       # below the flag threshold: open criticism plus a described view

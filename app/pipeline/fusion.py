@@ -305,6 +305,12 @@ QUOTE_CUES = re.compile(
     rf"\b{_SUBJ}(?:'re| are| were| have| has| had| will| would| keep| kept)?\s+{_VERB}\b"
     r"|\baccording to\b|\bso[- ]called\b|\bin (?:his|her|their) (?:own )?words\b|\bquote\b|\bunquote\b"
     r"|\bit is (?:said|claimed|believed)\b|\bthey'?re saying\b|\bi (?:heard|read)\b|\bthe claim (?:is|that)\b"
+    # "they put forward a view that ...": describing someone's position or narrative
+    r"|\bthe (?:view|argument|narrative|position|stance|theory)(?: (?:given|put forward|presented|being pushed))? (?:is|was) that\b"
+    r"|\b(?:his|her|their) (?:view|argument|narrative|position|stance) (?:is|was)\b"
+    r"|\b(?:gave|given|put forward|presented|pushed) (?:a|an|the|this) (?:[\w-]+ )?(?:view|narrative|argument)\b"
+    r"|\bview diya\b|\bnazriya (?:diya|pesh)\b|\bka (?:mauqif|mauqaf|bayania|maanna|khayal)\b"
+    r"|ویو دیا|نظریہ دیا|نظریہ پیش|کا موقف|کا بیانیہ|بیانیہ دیا|کا ماننا|کا خیال ہے"
     r"|[\"“”«»]"
     r"|\b(?:kehte|kehta|kehti|kaha|kahaa|kahte|kahta|kahti)\b|\bke mutabiq\b|\bka kehna\b|\bki raye\b"
     r"|کہتے|کہتا|کہتی|کہا|کے مطابق|کا کہنا|کی رائے"

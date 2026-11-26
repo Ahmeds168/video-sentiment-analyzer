@@ -291,7 +291,12 @@ categories:
     label: Conspiracy theory
     group: rhetoric
     hypotheses:
-      - "This text promotes a conspiracy theory."
+      - "This text claims that a secret group is covertly plotting events or hiding the truth from the public."
+    # Open political criticism ("the establishment jails every prime minister") reads as a
+    # conspiracy to the model; a clear open-criticism reading cancels most of it. That criticism
+    # is reported under Criticism of institutions (informational) instead.
+    opposite:
+      - "This text openly criticises a government, political party, army or other institution for its actions."
 
   - id: fear_mongering
     label: Fear-mongering
