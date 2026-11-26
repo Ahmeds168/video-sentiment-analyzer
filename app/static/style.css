@@ -62,7 +62,7 @@ main > .card, main > section { margin-top: 24px; }
 .seg-control span { display: block; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-weight: 500; font-size: 14px; }
 .seg-control input:checked + span { background: var(--surface); box-shadow: var(--shadow); }
 
-.spk-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.spk-pick { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; font-weight: 500; }
 select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
 .speakers { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin-top: 12px; }
 .spk-card { border-top: 4px solid var(--spk, var(--accent)); }
@@ -103,7 +103,7 @@ video.audio-only { height: 54px; background: transparent; }
 .risk { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
 .risk-num { font-size: 52px; font-weight: 700; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; text-transform: capitalize; color: #fff; background: var(--none); }
+.pill { display: inline-block; white-space: nowrap; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; text-transform: capitalize; color: #fff; background: var(--none); }
 .pill.low { background: var(--low); } .pill.medium { background: var(--medium); } .pill.high { background: var(--high); } .pill.good { background: var(--good); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .chip { font-size: 13px; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; }
