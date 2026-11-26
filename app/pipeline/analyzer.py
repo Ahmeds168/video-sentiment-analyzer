@@ -38,10 +38,14 @@ def resolve_device(pref: str) -> str:
 
 class VideoAnalyzer:
     def __init__(self, settings, taxonomy, text=None, audio=None, visual=None, transcriber=None,
-                 diarizer=None, visual_content=None):
+                 diarizer=None, visual_content=None, verifier=None):
         self.s = settings
         self.tax = taxonomy
         self.device = resolve_device(settings.device)
+        self._verifier = verifier
+        if settings.enable_verify is None or (settings.enable_verify and verifier is None and self.device != "cuda"):
+            # a 7B model in 4-bit needs a GPU; on CPU the second check is off
+            settings.enable_verify = verifier is not None or self.device == "cuda"
         self._text, self._audio, self._visual, self._transcriber = text, audio, visual, transcriber
         self._diarizer = diarizer
         self._visual_content = visual_content
@@ -85,6 +89,38 @@ class VideoAnalyzer:
             from .visual_content import VisualContentAnalyzer
             self._visual_content = VisualContentAnalyzer(self.s, self.device, self.visual_cfg)
         return self._visual_content
+
+    @property
+    def verifier(self):
+        if self._verifier is None:
+            from .verify import Verifier
+            self._verifier = Verifier(self.s, self.device)
+        return self._verifier
+
+    def _second_check(self, segments: list, text_out: list[dict], records: list[dict], audio_out, face_out,
+                      meta: dict, p: Progress) -> list[dict]:
+        """Ask the language model about each flagged passage, then rebuild the records with its verdicts."""
+        if not self.s.enable_verify or not records:
+            return records
+        from .verify import review_passages
+
+        if self.device == "cuda":
+            try:
+                import torch
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+        seg_dicts = [seg.as_dict() for seg in segments]
+        reviews, n = review_passages(self.verifier, records, seg_dicts, self.tax.categories, self.tax.scoring,
+                                     limit=self.s.verify_max, progress=p)
+        meta["second_check"] = {"model": self.s.verify_model, "passages": n, "reviewed": len({id(r) for r in reviews.values()})}
+        if not reviews:
+            return records
+        for i, review in reviews.items():
+            text_out[i]["review"] = review
+        return [fusion.build_segment(seg_dicts[i], text_out[i], audio_out[i], face_out[i],
+                                     self.tax.categories, self.tax.scoring)
+                for i in range(len(segments))]
 
     @property
     def diarizer(self):
@@ -254,6 +290,8 @@ class VideoAnalyzer:
         records = [fusion.build_segment(seg.as_dict(), text_out[i], audio_out[i], face_out[i],
                                         self.tax.categories, self.tax.scoring)
                    for i, seg in enumerate(segments)]
+        records = self._second_check(segments, text_out, records, audio_out, face_out, meta,
+                                     lambda f, st: p(0.95 + 0.04 * f, st))
         meta["processing_seconds"] = round(time.time() - t0, 1)
         report = fusion.build_report(meta, records, self.tax.categories, self.tax.groups, self.tax.scoring,
                                      visual=visual, visual_cfg=self.visual_cfg)
@@ -280,4 +318,6 @@ class VideoAnalyzer:
         records = [fusion.build_segment(seg.as_dict(), text_out[i], None, None,
                                         self.tax.categories, self.tax.scoring)
                    for i, seg in enumerate(segments)]
+        none = [None] * len(segments)
+        records = self._second_check(segments, text_out, records, none, none, meta, lambda *_: None)
         return fusion.build_report(meta, records, self.tax.categories, self.tax.groups, self.tax.scoring)

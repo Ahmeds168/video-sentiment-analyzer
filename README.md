@@ -70,6 +70,32 @@ innocent words (*gandi*, *gashti party*, *bawa*, *dil*…), keeps ambiguous word
 such as *kutta* below the flag threshold, and **masks** terms in reports
 (`h****i`). It feeds the *Abusive language (Urdu / Punjabi / Hindi)* category.
 
+## Second check and accuracy tracking
+
+The first-stage models judge each sentence by topic, so they confuse describing a view with holding
+it, and analysing a political deal with manipulating the listener. With a GPU, every flagged passage
+(at most `VSA_VERIFY_MAX`, default 40 per video) gets a second check by a language model:
+[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) (Apache-2.0), loaded from
+Unsloth's ready-made 4-bit copy so it fits a Colab T4. It reads the passage with the transcript around
+it, in English and the original language, and answers per flag: keep or reject, with a short reason,
+and whether the speaker is giving their own view or reporting someone else's.
+
+- A rejected flag keeps a quarter of its score, so it normally drops below the flag level. The report
+  lists it under "cleared by the second check" with the reason, and you can overrule it.
+- Turn it off with the **SECOND_CHECK** box in Colab, or `VSA_ENABLE_VERIFY=0`. Choose another model with `VSA_VERIFY_MODEL`.
+
+**Your labels are the test set.** In each flag's dialog, mark moments **✓ Correct** or **✗ False flag**.
+A false flag leaves the report, a correct one stays even if the second check rejected it. Then use
+**Download my flag labels** under Recent analyses (before Colab stops) and measure accuracy:
+
+```bash
+python scripts/evaluate.py spectra-labels-*.jsonl
+```
+
+It prints, per category, the share of flags that were correct before and after the second check,
+and how many false flags the check caught or correct flags it lost. Collect a few hundred labels
+before trusting the numbers.
+
 ## Speaker separation
 
 Every sentence is attributed to a speaker, and segments are split at the exact

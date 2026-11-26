@@ -59,6 +59,10 @@ class ScoringSettings:
     # An explicit "they put forward the view that ..." in the sentence itself means it is at least
     # possibly a described view, even when the model reads the (often flattened) translation as opinion.
     reported_speech_cue_floor: float = 0.45
+    # Second check by a language model (verify.py): a flag it rejects keeps this share of its score,
+    # and a passage it reads as reported speech counts as at least this much "quoting".
+    verify_reject_factor: float = 0.25
+    verify_quote_floor: float = 0.6
     corroborate_keys: tuple = ("identity_attack", "hate", "toxicity", "insult", "abuse_native")
     modality_weights: dict = field(default_factory=lambda: {"text": 0.5, "audio": 0.25, "face": 0.25})
     risk_groups: tuple = ("hate", "harm")
@@ -357,7 +361,8 @@ def attribution_of(reported: float, s: ScoringSettings) -> str:
 
 def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
                      categories: list[Category], s: ScoringSettings,
-                     reported_override: float | None = None, quote_cue: bool | None = None) -> dict[str, float]:
+                     reported_override: float | None = None, quote_cue: bool | int | None = None,
+                     review: dict | None = None, labels: dict | None = None) -> dict[str, float]:
     """reported_override: 1.0 / 0.0 when a reviewer has marked the sentence as a quote / own view.
     quote_cue: whether quoting words were found (None = look in `text`)."""
     corroboration = corroboration_of(signals, s)
@@ -374,9 +379,19 @@ def score_categories(text: str, signals: dict[str, float], zs: dict[str, float],
             # model. Weigh it against the own-view reading and discount it.
             own = _zs_opposite("reported_speech", zs, categories, s)
             reported *= (1.0 - 0.85 * own) * s.reported_speech_no_cue
+        if (review or {}).get("speaker_view") == "quoted":
+            reported = max(reported, s.verify_quote_floor)
     else:
         reported = reported_override
     out = {c.id: _r(score_category(c, text, signals, zs, s, counter, reported)) for c in categories}
+    labels = labels or {}
+    for cid, v in ((review or {}).get("verdicts") or {}).items():
+        # the reviewer model rejected this flag; a human "correct" label overrules it
+        if cid in out and v.get("keep") is False and labels.get(cid) != "correct":
+            out[cid] = _r(out[cid] * s.verify_reject_factor)
+    for cid, v in labels.items():
+        if cid in out and v == "false":          # a human marked this flag as wrong
+            out[cid] = _r(min(out[cid], s.low * 0.5))
     if "counter_speech" in out:
         out["counter_speech"] = _r(counter)
     if "reported_speech" in out:
@@ -449,7 +464,8 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
     forced = {"quoted": 1.0, "own": 0.0}.get(override) if override else None
     cats = score_categories(context, text_out.get("signals", {}),
                             text_out.get("zero_shot", {}), categories, s, reported_override=forced,
-                            quote_cue=quote_strength(context, seg["text"], seg.get("original_text")))
+                            quote_cue=quote_strength(context, seg["text"], seg.get("original_text")),
+                            review=text_out.get("review"), labels=text_out.get("labels"))
     if forced is None:
         attribution, source = attribution_of(cats.get("reported_speech", 0.0), s), "auto"
     else:
@@ -480,6 +496,8 @@ def build_segment(seg: dict, text_out: dict, audio_out: dict | None, face_out: d
         **({"abuse_terms": text_out["abuse_terms"]} if text_out.get("abuse_terms") else {}),
         "attribution": attribution,                 # own | possibly_quoted | quoted
         "attribution_source": source,               # auto | reviewer
+        **({"review": text_out["review"]} if text_out.get("review") else {}),     # second check by a language model
+        **({"labels": text_out["labels"]} if text_out.get("labels") else {}),     # reviewer: {category: correct | false}
         # raw window scores, kept so the report can be re-scored after a reviewer correction
         "zero_shot": {k: round(float(v), 4) for k, v in (text_out.get("zero_shot") or {}).items()},
         **({"emotions_raw": {k: round(float(v), 4) for k, v in text_out["emotions"].items()}}
@@ -515,6 +533,22 @@ def _weighted_mean(dicts: list[tuple[dict | None, float]]) -> dict[str, float] |
 
 def _dur(seg: dict) -> float:
     return max(0.05, float(seg["end"]) - float(seg["start"]))
+
+
+def _cleared(segments: list[dict], cid: str) -> list[dict]:
+    """Moments the second check rejected for this category (one per passage), so a reviewer can see why."""
+    out, seen = [], set()
+    for seg in segments:
+        v = ((seg.get("review") or {}).get("verdicts") or {}).get(cid)
+        if not v or v.get("keep") is not False or (seg.get("labels") or {}).get(cid):
+            continue
+        w = seg.get("window", seg["id"])
+        if w in seen:
+            continue
+        seen.add(w)
+        out.append({"segment_id": seg["id"], "time": fmt_time(seg["start"]), "start": seg["start"],
+                    "text": seg["text"], "reason": v.get("reason", "")})
+    return out
 
 
 def aggregate_categories(segments: list[dict], categories: list[Category], groups: dict[str, str],
@@ -556,8 +590,14 @@ def aggregate_categories(segments: list[dict], categories: list[Category], group
                           **({"original_text": seg["original_text"]} if seg.get("original_text") else {}),
                           **({"abuse_terms": [t["term"] for t in seg["abuse_terms"]]} if seg.get("abuse_terms") else {}),
                           "attribution": seg.get("attribution", "own"),
-                          "attribution_source": seg.get("attribution_source", "auto")}
+                          "attribution_source": seg.get("attribution_source", "auto"),
+                          **({"review": ((seg.get("review") or {}).get("verdicts") or {})[c.id]}
+                             if c.id in ((seg.get("review") or {}).get("verdicts") or {}) else {}),
+                          **({"label": seg["labels"][c.id]} if c.id in (seg.get("labels") or {}) else {})}
                          for seg, v in evidence],
+            "false_labelled": [{"segment_id": seg["id"], "time": fmt_time(seg["start"]), "text": seg["text"]}
+                               for seg in segments if (seg.get("labels") or {}).get(c.id) == "false"],
+            "review_cleared": _cleared(segments, c.id),
         })
     return out
 
@@ -956,6 +996,40 @@ RENAMED_HYPOTHESES = {
 }
 
 
+def _merge_labels(current: dict | None, changes: dict | None) -> dict | None:
+    out = dict(current or {})
+    for cid, v in (changes or {}).items():
+        if v == "auto":
+            out.pop(cid, None)
+        else:
+            out[cid] = v
+    return out or None
+
+
+def verify_candidates(records: list[dict], categories: list[Category], s: ScoringSettings,
+                      limit: int = 40) -> list[dict]:
+    """Passages (context windows) with at least one flag worth a second look, worst first.
+
+    Only concern groups are checked: prosocial, context and the informational institutions group
+    are never flags in the first place."""
+    skip = set(s.non_flag_groups)
+    concern = {c.id for c in categories if c.group not in skip and c.group != "visual"}
+    by_window: dict = {}
+    for i, rec in enumerate(records):
+        flagged = {cid: v for cid, v in rec.get("categories", {}).items() if cid in concern and v >= s.flag_threshold}
+        if not flagged:
+            continue
+        w = by_window.setdefault(rec.get("window", f"seg{rec['id']}"), {"indexes": [], "categories": {}})
+        w["indexes"].append(i)
+        for cid, v in flagged.items():
+            w["categories"][cid] = max(v, w["categories"].get(cid, 0.0))
+    out = [{"window": k, "indexes": v["indexes"],
+            "categories": sorted(v["categories"], key=lambda c: -v["categories"][c]),
+            "peak": max(v["categories"].values())} for k, v in by_window.items()]
+    out.sort(key=lambda x: -x["peak"])
+    return out[:limit]
+
+
 def _with_renamed(zs: dict) -> dict:
     zs = dict(zs)
     for new, old in RENAMED_HYPOTHESES.items():
@@ -972,7 +1046,17 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
     segs = report.get("segments") or []
     if segs and "zero_shot" not in segs[0]:
         raise ValueError("This report was made by an older version and can't be re-scored. Analyse the video again.")
-    wanted = {str(k): v for k, v in (overrides or {}).items() if not str(k).startswith("visual:")}
+    wanted = {str(k): v for k, v in (overrides or {}).items() if not str(k).startswith(("visual:", "label:"))}
+    # flag labels from a reviewer: {"label:<segment id>:<category id>": "correct" | "false" | "auto"}
+    label_over: dict[str, dict[str, str]] = {}
+    known_cats = {c.id for c in categories}
+    for k, v in (overrides or {}).items():
+        if not str(k).startswith("label:"):
+            continue
+        parts = str(k).split(":")
+        if len(parts) != 3 or parts[2] not in known_cats or v not in ("correct", "false", "auto"):
+            raise ValueError(f"label must be label:<segment>:<category> = correct, false or auto, not {k}={v!r}")
+        label_over.setdefault(parts[1], {})[parts[2]] = v
     for v in wanted.values():
         if v not in ("quoted", "own", "auto"):
             raise ValueError(f"attribution must be quoted, own or auto, not {v!r}")
@@ -1000,6 +1084,8 @@ def rescore_report(report: dict, overrides: dict, categories: list[Category],
             "zero_shot_skipped": seg.get("zero_shot_skipped", False),
             "window": seg.get("window"), "context": seg.get("context"), "abuse_terms": seg.get("abuse_terms"),
             "attribution_override": None if choice == "auto" else choice,
+            "review": seg.get("review"),
+            "labels": _merge_labels(seg.get("labels"), label_over.get(sid)),
         }
         rebuilt = build_segment(
             {k: seg[k] for k in ("id", "start", "end", "text", "original_text", "speaker") if k in seg},

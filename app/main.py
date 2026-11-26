@@ -172,6 +172,18 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
             raise HTTPException(404, "Media not found")
         return FileResponse(job.path)
 
+    @app.get("/api/labels/export")
+    def export_labels():
+        """Every labelled or second-checked moment in the saved reports, one JSON object per line."""
+        import time as _time
+        from .labels import collect
+
+        rows = collect(settings.results_dir, taxonomy.categories, taxonomy.scoring)
+        body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        name = f"spectra-labels-{_time.strftime('%Y%m%d')}.jsonl"
+        return Response(body, media_type="application/x-ndjson",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Rows": str(len(rows))})
+
     @app.post("/api/rescore")
     def rescore(body: RescoreIn):
         """Apply reviewer corrections (e.g. 'this sentence is a quote') and rebuild the report."""

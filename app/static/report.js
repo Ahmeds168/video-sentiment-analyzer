@@ -88,14 +88,18 @@ function openEvidence(id) {
   const ev = vis ? (c.evidence.length ? `<p class="muted small">Thumbnails are blurred on purpose. Tap one to jump to that moment in the video.</p><div class="thumbs">` + c.evidence.map((e) =>
       `<button class="thumb" data-t="${e.start}">${e.thumbnail ? `<img src="${e.thumbnail}" alt="Blurred frame at ${esc(e.time)}">` : ""}<span class="mono small">${esc(e.time)} · ${e.score.toFixed(2)}</span></button>`).join("") + `</div>`
       : `<p class="muted">No frame scored above the low threshold.</p>`)
-    : c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}</div>`).join("")
+    : c.evidence.length ? c.evidence.map((e) => `<div class="ev" data-t="${e.start}"><span class="mono small muted">${e.time} · ${e.score.toFixed(2)}</span> ${who(e.speaker)} ${attBadge(e)}<div><b>${esc(e.text)}</b></div>${e.original_text ? `<div class="ctx">Original: ${esc(e.original_text)}</div>` : ""}${(e.abuse_terms || []).length ? `<div class="ctx">Abusive terms: ${e.abuse_terms.map(esc).join(", ")}</div>` : ""}${e.context && e.context !== e.text ? `<div class="ctx">In context: ${esc(e.context)}</div>` : ""}${reviewLine(e)}${labelButtons(e.segment_id, c.id, e.label)}</div>`).join("")
     : `<p class="muted">No segment scored above the low threshold.</p>`;
+  const cleared = vis ? "" : clearedList(c);
   const below = c.peak < (report.overall.thresholds?.medium ?? 0.55)
     ? `<p class="note">Not flagged: this score is below the flag threshold. The moment below is shown only because it scored highest in this category.</p>` : "";
   const review = !vis ? "" : c.dismissed
     ? `<p class="note">${READ_ONLY ? "A reviewer checked the video and this content is not present." : "You marked this as not in the video."}</p>${READ_ONLY ? "" : `<button class="btn ghost vis-fix" data-v="auto">Restore this flag</button>`}`
     : (!READ_ONLY && c.peak > 0 ? `<p class="small muted">Checked the moments above and it isn't there?</p><button class="btn ghost vis-fix" data-v="dismissed">Not in the video: dismiss this flag</button>` : "");
-  $("#ev-body").innerHTML = (c.dismissed ? "" : below + stats + spans + ev) + review;
+  $("#ev-body").innerHTML = (c.dismissed ? "" : below + stats + spans + ev + cleared) + review;
+  $("#ev-body").querySelectorAll("button.lbl").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); setLabel(b.dataset.seg, c.id, b.dataset.v, b);
+  }));
   $("#ev-body").querySelector(".vis-fix")?.addEventListener("click", (e) => setVisual(c.id, e.target.dataset.v, e.target));
   $("#ev-body").querySelectorAll(".ev, .thumb, .jump").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); seek(+el.dataset.t); }));
   $("#evidence").showModal();
@@ -216,6 +220,54 @@ function renderSpeakers(speakers) {
     const v = prompt("Name this speaker", spkName(b.dataset.id));
     if (v && v.trim()) { names[b.dataset.id] = v.trim().slice(0, 40); renderSpeakers(speakers); renderTranscript(report.segments); }
   }));
+}
+
+/* ----------------------------------------- second check and flag labels */
+function reviewLine(e) {
+  if (!e.review) return "";
+  return `<div class="review ${e.review.keep ? "ok" : "no"}"><b>Second check: ${e.review.keep ? "confirmed" : "not confirmed"}</b>${e.review.reason ? ` · ${esc(e.review.reason)}` : ""}</div>`;
+}
+
+function labelButtons(segId, cid, current) {
+  if (READ_ONLY) return current === "correct" ? `<div class="review ok"><b>Checked by a reviewer</b></div>` : "";
+  const b = (v, text) => `<button class="lbl ${current === v ? "on" : ""}" data-seg="${segId}" data-v="${current === v ? "auto" : v}" title="${current === v ? "Undo" : ""}">${text}</button>`;
+  return `<div class="lbl-row"><span class="muted small">Is this flag right?</span>${b("correct", "✓ Correct")}${b("false", "✗ False flag")}</div>`;
+}
+
+function clearedList(c) {
+  const cl = c.review_cleared || [], fl = c.false_labelled || [];
+  if (!cl.length && !fl.length) return "";
+  let out = "";
+  if (cl.length) {
+    out += `<details class="cleared"><summary>${cl.length} moment${cl.length > 1 ? "s" : ""} cleared by the second check</summary>` +
+      cl.map((x) => `<div class="ev" data-t="${x.start ?? 0}"><span class="mono small muted">${esc(x.time)}</span><div>${esc(x.text)}</div>` +
+        `${x.reason ? `<div class="ctx">Why: ${esc(x.reason)}</div>` : ""}` +
+        `${READ_ONLY ? "" : `<div class="lbl-row"><button class="lbl" data-seg="${x.segment_id}" data-v="correct">It is a real flag</button><button class="lbl" data-seg="${x.segment_id}" data-v="false">Agree, false flag</button></div>`}</div>`).join("") +
+      `</details>`;
+  }
+  if (fl.length) {
+    out += `<details class="cleared"><summary>${fl.length} moment${fl.length > 1 ? "s" : ""} ${READ_ONLY ? "checked by a reviewer and removed" : "you marked as false flags"}</summary>` +
+      fl.map((x) => `<div class="ev"><span class="mono small muted">${esc(x.time)}</span><div>${esc(x.text)}</div>` +
+        `${READ_ONLY ? "" : `<div class="lbl-row"><button class="lbl" data-seg="${x.segment_id}" data-v="auto">Undo</button></div>`}</div>`).join("") +
+      `</details>`;
+  }
+  return out;
+}
+
+async function setLabel(segId, cid, value, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report, overrides: { [`label:${segId}:${cid}`]: value } }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    $("#evidence").close();
+    const y = window.scrollY; render(j, true); window.scrollTo({ top: y });
+    openEvidence(cid);
+  } catch (e) {
+    alert("Could not update: " + e.message);
+    btn.disabled = false;
+  }
 }
 
 /* ---------------------------------------------------------- attribution */
