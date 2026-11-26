@@ -947,6 +947,8 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
 RENAMED_HYPOTHESES = {
     "This text claims that a secret group is covertly plotting events or hiding the truth from the public.":
         "This text promotes a conspiracy theory.",
+    "The speaker tries to manipulate the listener by guilt-tripping them, twisting facts or making them doubt their own memory or judgement.":
+        "This text tries to manipulate, guilt-trip or gaslight the listener.",
     # older reports have no "openly criticises an institution" score; the government-criticism
     # score is the closest stored reading
     "This text openly criticises a government, political party, army or other institution for its actions.":

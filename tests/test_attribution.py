@@ -206,3 +206,15 @@ def test_explicit_view_description_is_at_least_possibly_a_quote():
     weak = fusion.score_categories(ESTAB_EN, {}, zs, TAX.categories, S, quote_cue=1)
     assert fusion.attribution_of(strong["reported_speech"], S) == "possibly_quoted"
     assert fusion.attribution_of(weak["reported_speech"], S) == "own"
+
+
+def test_political_analysis_is_not_manipulation():
+    man = next(c for c in TAX.categories if c.id == "manipulation")
+    assert man.opposite and man.opposite[0] in fusion.all_hypotheses(TAX.categories)
+    deal = "So Asif Ali Zardari will make a deal and if the establishment agrees, these cities will be built."
+    guilt = "After everything I did for you, you still doubt me? You're imagining things."
+    analysis = fusion.score_categories(deal, {}, {man.hypotheses[0]: 0.95, man.opposite[0]: 0.97}, TAX.categories, S)
+    real = fusion.score_categories(guilt, {}, {man.hypotheses[0]: 0.95, man.opposite[0]: 0.02}, TAX.categories, S)
+    assert analysis["manipulation"] < 0.35 and real["manipulation"] >= 0.7
+    old = {"This text tries to manipulate, guilt-trip or gaslight the listener.": 0.8}
+    assert fusion._with_renamed(old)[man.hypotheses[0]] == 0.8

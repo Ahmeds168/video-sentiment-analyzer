@@ -321,7 +321,11 @@ categories:
     label: Manipulation / gaslighting
     group: rhetoric
     hypotheses:
-      - "This text tries to manipulate, guilt-trip or gaslight the listener."
+      - "The speaker tries to manipulate the listener by guilt-tripping them, twisting facts or making them doubt their own memory or judgement."
+    # Political commentary ("Zardari will make a deal and force the establishment...") describes
+    # other people's power plays; the model read that as the speaker manipulating the audience.
+    opposite:
+      - "The speaker is analysing or predicting political strategy, deals or negotiations between parties and leaders."
 
   - id: condescension
     label: Condescension
