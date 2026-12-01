@@ -1,0 +1,9 @@
+.wrap { max-width: 760px; }
+main { padding-bottom: 36px !important; }
+audio { width: 100%; margin-top: 8px; }
+article { padding: 16px 0; border-bottom: 1px solid var(--border); }
+article p { margin: 6px 0; }
+article [lang="ur"] { font-size: 1.35rem; }
+article button { color: var(--accent); background: var(--surface-2); border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.card > h2:first-child { margin-top: 0; }
+.btn { display: inline-block; margin-right: 12px; text-decoration: none; }
