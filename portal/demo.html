@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Public sample report · Spectra</title>
-  <meta name="description" content="Hear a short Urdu exchange and see how a sponsorship reviewer checks speaker attribution and context.">
+  <meta name="description" content="Hear an excerpt of Urdu political commentary and compare Spectra’s translation and sarcasm score with a reviewer’s reading.">
   <link rel="canonical" href="https://spectra-upload.vercel.app/demo">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/demo.css">
@@ -17,22 +17,20 @@
 </div></header>
 <main class="wrap">
   <section class="card hero">
-    <h1>A guest criticizes buyers. The host disagrees.</h1>
-    <p>This sponsorship review example uses a scripted Urdu exchange, synthetic voices and an illustrative reviewer note. You can share this page.</p>
-    <audio id="exchange" controls preload="metadata" aria-label="Urdu sample conversation" src="/sample-urdu.mp3"></audio>
-    <h2>Transcript</h2>
+    <h1>How should a reviewer interpret a sarcasm score?</h1>
+    <p>This excerpt from a Spectra report covers the opening 8.76 seconds of an Urdu political commentary. Listen to the original speaker and compare the wording with the model’s result.</p>
+    <audio id="exchange" controls preload="metadata" aria-label="Original Urdu political commentary excerpt" src="/political-commentary-excerpt.mp3"></audio>
     <article>
-      <h3><button type="button" data-start="0" aria-label="Play guest at zero seconds">0:00</button> Guest</h3>
-      <p lang="ur" dir="rtl">جو لوگ یہ چیز خریدتے ہیں وہ بے وقوف ہیں۔</p>
-      <p>People who buy this item are fools.</p>
+      <h2><button type="button" data-start="0" aria-label="Replay excerpt from the beginning">0:00</button> Speaker 1</h2>
+      <h3>Urdu transcript excerpt</h3>
+      <p lang="ur" dir="rtl">عاصف علی زرداری صاحب اس پولٹیکس کی یونسٹی کے وائس چانسلر ہے</p>
+      <h3>Spectra’s English translation of the segment</h3>
+      <p>“If there is politics in the world, then Asif Ali Zardari is the Vice Chancellor of the University of Politics.”</p>
     </article>
-    <article>
-      <h3><button type="button" data-start="4.23" aria-label="Play host at four seconds">0:04</button> Host</h3>
-      <p lang="ur" dir="rtl">میں اس بات سے اتفاق نہیں کرتا۔</p>
-      <p>I disagree with that.</p>
-    </article>
+    <h2>What Spectra found</h2>
+    <p>The model gave this segment a sarcasm score of <strong>0.3867</strong>. Of its three sentiment scores, neutral was highest at <strong>0.7877</strong>.</p>
     <h2>Reviewer note</h2>
-    <p>The guest insults buyers. The host immediately challenges the remark. If your campaign uses this exchange, keep the response in the edit so viewers hear the host’s position.</p>
+    <p>The speaker uses a university title as a metaphor for political experience. The same comparison could convey admiration or irony. Before describing the speaker as mocking Zardari in a campaign brief, check how the speaker develops the comparison in the surrounding discussion.</p>
   </section>
   <section class="card">
     <h2>Request a review for your video</h2>
