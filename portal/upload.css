@@ -10,3 +10,35 @@
 .err-text { color: var(--high); }
 .consent + .row { margin-top: 14px; }
 .market { margin: 10px 0 0; } .market a { color: var(--accent); }
+
+.sample-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  color: white;
+  background: linear-gradient(105deg, #322387, #4936aa);
+  text-decoration: none;
+}
+.sample-preview strong, .sample-preview small { display: block; }
+.sample-preview strong { font-size: 1.17rem; line-height: 1.3; }
+.sample-preview small { margin-top: 3px; color: #eeeaff; font-size: .9rem; }
+.sample-play {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: white;
+  color: #372790;
+}
+.sample-arrow { margin-inline-start: auto; font-size: 1.5rem; }
+.sample-preview:hover strong { text-decoration: underline; }
+.sample-preview:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 480px) {
+  .sample-preview { gap: 10px; padding: 14px; }
+  .sample-play { width: 32px; height: 32px; }
+}
