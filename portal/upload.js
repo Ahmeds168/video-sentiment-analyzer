@@ -110,6 +110,7 @@
     show("#progress"); setProgress(0, "Starting upload…");
     let st = null;
     try {
+      window.spectraPing?.("start");
       st = await api("/u/start", {
         code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, genre: $("#genre").value, notes: $("#notes").value, consent: true,
         file: { name: f.name, size: f.size, type: f.type },

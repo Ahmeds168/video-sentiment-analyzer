@@ -14,6 +14,7 @@
 //   PUT  /u/part/{id}/{n}       the n-th piece (header X-Upload-Code)  -> { etag }
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
 //   POST /u/abort/{id}          { code }
+//   POST /u/ping                { path, ref, event? }  visit/action phone alerts (ntfy)
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
@@ -295,8 +296,12 @@ async function complete(request, env, origin, id, ctx) {
   const submission = { ...keep, status: "new", uploaded_at: Math.floor(Date.now() / 1000) };
   await putJSON(env, `intake/submissions/${id}.json`, submission);
   await env.BUCKET.delete(`intake/pending/${id}.json`);
-  const alert = notifyTelegram(env, id, submission).catch((err) => console.error("telegram alert failed", err));
-  if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;   // don't make the customer wait for Telegram
+  const alert = Promise.all([
+    notifyTelegram(env, id, submission).catch((err) => console.error("telegram alert failed", err)),
+    notifyNtfy(env, request, "Spectra: new video uploaded", ntfyText(id, submission), "high")
+      .catch((err) => console.error("ntfy alert failed", err)),
+  ]);
+  if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;   // don't make the customer wait for the alerts
   return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: filesLeft }, origin);
 }
 
@@ -328,6 +333,53 @@ async function notifyTelegram(env, id, submission) {
   return r.ok;
 }
 
+/* Phone alert through ntfy (topic in the NTFY_TOPIC var). ntfy topics are not private, so this text
+   never includes the customer's email, name, order number or notes: those stay in Telegram/the Inbox. */
+export function ntfyText(id, s) {
+  const mb = (s.size || 0) / 1048576;
+  return [
+    `${mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : mb.toFixed(1) + " MB"} · ${s.mode || "thorough"} · ${s.language || "auto"}`,
+    s.contact?.order ? "Marketplace order (Fiverr/Upwork)" : "Direct customer",
+    `Reference: ${id.slice(0, 8).toUpperCase()} · open the Spectra Inbox`,
+  ].join("\n");
+}
+
+const BOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|python|curl|wget/i;
+
+function flagOf(cc) {
+  return cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "🌍";
+}
+
+async function notifyNtfy(env, request, title, message, priority = "default") {
+  if (!env.NTFY_TOPIC) return false;
+  const cf = request.cf || {};
+  const where = [cf.city, cf.country].filter(Boolean).join(", ") || "Unknown location";
+  const r = await fetch("https://ntfy.sh/", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic: env.NTFY_TOPIC, title: `${flagOf(cf.country)} ${title}`, message: `${message}\n${where}`,
+                           tags: ["movie_camera"], priority: priority === "high" ? 4 : 3 }),
+  });
+  return r.ok;
+}
+
+// POST /u/ping { path, ref, event? }: visit and action alerts from the upload website.
+const PING_EVENTS = { visit: "Spectra site visitor", demo: "Spectra: opened the sample report", start: "Spectra: started an upload" };
+async function ping(request, env, origin, ctx) {
+  const ua = request.headers.get("user-agent") || "";
+  const body = (await readBody(request)) || {};
+  const title = PING_EVENTS[body.event] || PING_EVENTS.visit;
+  if (ua && !BOTS.test(ua)) {
+    let from = "direct";
+    try { if (body.ref) from = new URL(String(body.ref)).hostname.replace(/^www\./, ""); } catch {}
+    const device = /iphone|ipad/i.test(ua) ? "iPhone" : /android/i.test(ua) ? "Android" : /windows/i.test(ua) ? "Windows"
+      : /mac os/i.test(ua) ? "Mac" : /linux/i.test(ua) ? "Linux" : "Unknown device";
+    const msg = `${String(body.path || "/").slice(0, 120)}\nFrom: ${from} · ${device}`;
+    const p = notifyNtfy(env, request, title, msg).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(p); else await p;
+  }
+  return new Response(null, { status: 204, headers: cors(origin) });
+}
+
 async function abort(request, env, origin, id) {
   const body = await readBody(request);
   const p = body && await loadPending(env, id, body.code);
@@ -355,6 +407,7 @@ export async function handleIntake(request, env, url, ctx) {
     if (found.error) return reply(403, { error: found.error }, origin);
     return reply(200, { code: found.code, ...limits(found.rec), part_size: PART_SIZE, types: Object.keys(MEDIA_TYPES) }, origin);
   }
+  if (request.method === "POST" && path === "/u/ping") return ping(request, env, origin, ctx);
   if (request.method === "POST" && path === "/u/start") return start(request, env, origin);
   let m = path.match(/^\/u\/part\/([a-f0-9]{24})\/(\d{1,4})$/);
   if (request.method === "PUT" && m) return uploadPart(request, env, origin, m[1], m[2]);

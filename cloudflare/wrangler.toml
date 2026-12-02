@@ -13,6 +13,8 @@ PUBLIC_MAX_MB = "2048"
 PUBLIC_FILES_PER_VISITOR = "5"
 PUBLIC_DAILY_FILES = "30"
 PUBLIC_DAILY_MB = "4096"
+# Phone alerts (ntfy app). Not secret, but keep it unguessable; alerts never include customer contact details.
+NTFY_TOPIC = "ahmed-visits-f1750607b29c692c"
 
 [[r2_buckets]]
 binding = "BUCKET"
