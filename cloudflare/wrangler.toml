@@ -14,6 +14,8 @@ PUBLIC_FILES_PER_VISITOR = "5"
 PUBLIC_DAILY_FILES = "30"
 PUBLIC_DAILY_MB = "4096"
 # Phone alerts (ntfy app). Not secret, but keep it unguessable; alerts never include customer contact details.
+# contact-form messages are emailed here (needs the RESEND_API_KEY secret)
+CONTACT_TO = "support@doc-notary.com"
 NTFY_TOPIC = "ahmed-visits-f1750607b29c692c"
 
 [[r2_buckets]]

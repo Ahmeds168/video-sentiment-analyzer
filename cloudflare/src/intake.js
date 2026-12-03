@@ -15,7 +15,7 @@
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
 //   POST /u/abort/{id}          { code }
 //   POST /u/ping                { path, ref, event? }  visit/action phone alerts (ntfy)
-//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> Telegram
+//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> email + Telegram
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
@@ -383,7 +383,7 @@ async function ping(request, env, origin, ctx) {
 }
 
 // POST /u/contact { topic, email, name?, reference?, message, website }: the website's contact form.
-// Stored privately in the bucket (deleted after 90 days) and sent to Ahmed by Telegram; the ntfy alert
+// Stored privately in the bucket (deleted after 90 days), emailed to CONTACT_TO and sent by Telegram; the ntfy alert
 // carries only the topic, never the sender's details.
 export const CONTACT_TOPICS = {
   question: "Question", quote: "Order or quote", refund: "Refund", delete: "Delete my data",
@@ -402,6 +402,31 @@ export function contactText(id, m) {
     "",
     `Message ${id.slice(0, 8).toUpperCase()} · reply by email`,
   ].filter((x) => x !== null).join("\n");
+}
+
+/* Emails a contact-form message to CONTACT_TO (support@doc-notary.com) through Resend. Needs the Worker
+   secret RESEND_API_KEY; without it this does nothing and the message still waits in the bucket and on
+   Telegram. Reply-To is the sender, so answering is just "Reply". CONTACT_FROM must be an address Resend
+   may send from: its default onboarding@resend.dev only delivers to the Resend account's own email. */
+export function contactEmail(id, m, env) {
+  return {
+    from: env.CONTACT_FROM || "Spectra <onboarding@resend.dev>",
+    to: [env.CONTACT_TO],
+    reply_to: m.email,
+    subject: `Spectra: ${CONTACT_TOPICS[m.topic] || "Other"} from ${m.name || m.email} [${id.slice(0, 8).toUpperCase()}]`,
+    text: contactText(id, m).replace("reply by email", "reply to this email to answer"),
+  };
+}
+
+async function emailMessage(env, id, msg) {
+  if (!env.RESEND_API_KEY || !env.CONTACT_TO) return false;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.RESEND_API_KEY}` },
+    body: JSON.stringify(contactEmail(id, msg, env)),
+  });
+  if (!r.ok) console.error("contact email", r.status, (await r.text()).slice(0, 300));
+  return r.ok;
 }
 
 async function contact(request, env, origin, ctx) {
@@ -429,6 +454,7 @@ async function contact(request, env, origin, ctx) {
   };
   await putJSON(env, `intake/messages/${id}.json`, msg);
   const alert = Promise.all([
+    emailMessage(env, id, msg).catch((err) => console.error("contact email failed", err)),
     (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
       ? fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
           method: "POST", headers: { "Content-Type": "application/json" },
