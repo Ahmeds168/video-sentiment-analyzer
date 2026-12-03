@@ -16,6 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/upload.css">
+  <link rel="stylesheet" href="/legal.css">
   <script src="/ping.js" defer></script>
   <script src="/upload.js" defer></script>
 </head>
@@ -80,7 +81,7 @@
     </div>
     <p class="muted small">Speakers are separated automatically; pick a number if you know it for better accuracy. Language is set to Urdu by default (automatic detection often mistakes Urdu for Hindi); change it for other videos. Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
 
-    <label class="consent muted small"><input id="ok" type="checkbox"> I own this file or have permission to send it, including from the people in it, and I understand the results are machine-learning estimates for human review.</label>
+    <label class="consent muted small"><input id="ok" type="checkbox"> <span>I own this file or have permission to send it, including from the people in it, and I understand the results are machine-learning estimates for human review. I agree to the <a href="/terms" target="_blank">Terms</a>, <a href="/acceptable-use" target="_blank">Acceptable Use Policy</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.</span></label>
 
     <div class="row">
       <label id="email-box" class="spk-pick grow">Email
@@ -121,8 +122,16 @@
 </main>
 
 <footer class="wrap foot">
+  <nav class="foot-links" aria-label="Policies">
+    <a href="/pricing">Pricing</a>
+    <a href="/terms">Terms</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/refunds">Refunds</a>
+    <a href="/acceptable-use">Acceptable use</a>
+    <a href="/contact">Contact</a>
+  </nav>
   <p class="muted small">Files are stored privately and encrypted, used only for your analysis, and deleted within 14 days.</p>
-  <p class="muted small">Scores are machine-learning estimates for human review, not verdicts.</p>
+  <p class="muted small">Scores are machine-learning estimates for human review, not verdicts. © 2026 Spectra.</p>
 </footer>
 </body>
 </html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact · Spectra</title>
+  <meta name="description" content="Send Spectra a question, a quote request, a refund or a data deletion request.">
+  <link rel="canonical" href="https://spectra-upload.vercel.app/contact">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/upload.css">
+  <link rel="stylesheet" href="/legal.css">
+  <script src="/ping.js" defer></script>
+  <script src="/contact.js" defer></script>
+</head>
+<body>
+<header class="top"><div class="wrap top-inner">
+  <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Spectra</a>
+  <a href="/">Upload a video</a>
+</div></header>
+<main class="wrap legal">
+  <article class="card hero">
+    <h1>Contact us</h1>
+    <p class="muted">Questions, quotes, refunds or privacy requests. We reply by email, usually within 2 working days.</p>
+
+    <form id="contact-form" novalidate>
+      <label class="spk-pick">Topic
+        <select id="c-topic" class="field">
+          <option value="question">Question</option>
+          <option value="quote">Order or quote</option>
+          <option value="refund">Refund</option>
+          <option value="delete">Delete my data</option>
+          <option value="privacy">Privacy question</option>
+          <option value="misuse">Report misuse</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <div class="row">
+        <label class="spk-pick grow">Email
+          <input id="c-email" class="field" type="email" maxlength="200" autocomplete="email" required placeholder="We reply here">
+        </label>
+        <label class="spk-pick grow">Name
+          <input id="c-name" class="field" type="text" maxlength="120" autocomplete="name" placeholder="Optional">
+        </label>
+      </div>
+      <label class="spk-pick">Reference or order number
+        <input id="c-ref" class="field" type="text" maxlength="60" autocomplete="off" placeholder="Optional, e.g. 3F9A21BC">
+      </label>
+      <label class="spk-pick">Message
+        <textarea id="c-msg" class="field" rows="6" maxlength="4000" required></textarea>
+      </label>
+      <label class="hp" aria-hidden="true">Website <input id="c-web" type="text" tabindex="-1" autocomplete="off"></label>
+      <p class="muted small">We use what you send only to answer you, and delete it after 90 days. See our <a href="/privacy">Privacy Policy</a>.</p>
+      <p><button id="c-send" class="btn primary" type="submit">Send message</button></p>
+      <p id="c-status" class="small" role="status" aria-live="polite"></p>
+    </form>
+  </article>
+</main>
+<footer class="wrap foot">
+  <nav class="foot-links" aria-label="Policies">
+    <a href="/pricing">Pricing</a>
+    <a href="/terms">Terms</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/refunds">Refunds</a>
+    <a href="/acceptable-use">Acceptable use</a>
+    <a href="/contact">Contact</a>
+  </nav>
+  <p class="muted small">Scores are machine-learning estimates for human review, not verdicts. © 2026 Spectra.</p>
+</footer>
+</body>
+</html>

@@ -15,6 +15,7 @@
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
 //   POST /u/abort/{id}          { code }
 //   POST /u/ping                { path, ref, event? }  visit/action phone alerts (ntfy)
+//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> Telegram
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
@@ -22,6 +23,7 @@
 //   intake/pending/{id}.json          an upload in progress
 //   intake/submissions/{id}.json      a finished upload waiting in Spectra's inbox
 //   intake/files/{id}/{name}          the file itself
+//   intake/messages/{id}.json         a contact-form message (deleted after 90 days)
 
 export const PART_SIZE = 32 * 1024 * 1024;          // every piece but the last is exactly this size
 const MAX_FILE_MB_CAP = 4096;                         // hard ceiling, whatever a code allows
@@ -380,6 +382,66 @@ async function ping(request, env, origin, ctx) {
   return new Response(null, { status: 204, headers: cors(origin) });
 }
 
+// POST /u/contact { topic, email, name?, reference?, message, website }: the website's contact form.
+// Stored privately in the bucket (deleted after 90 days) and sent to Ahmed by Telegram; the ntfy alert
+// carries only the topic, never the sender's details.
+export const CONTACT_TOPICS = {
+  question: "Question", quote: "Order or quote", refund: "Refund", delete: "Delete my data",
+  privacy: "Privacy question", misuse: "Report misuse", other: "Other",
+};
+const MESSAGES_PER_VISITOR = 5;    // per day
+const MESSAGES_PER_DAY = 100;      // everyone together
+
+export function contactText(id, m) {
+  return [
+    `New Spectra message: ${CONTACT_TOPICS[m.topic] || "Other"}`,
+    `From: ${m.name ? `${m.name} <${m.email}>` : m.email}`,
+    m.reference ? `Reference: ${m.reference}` : null,
+    "",
+    m.message,
+    "",
+    `Message ${id.slice(0, 8).toUpperCase()} · reply by email`,
+  ].filter((x) => x !== null).join("\n");
+}
+
+async function contact(request, env, origin, ctx) {
+  const body = await readBody(request);
+  if (!body) return reply(400, { error: "Bad request" }, origin);
+  const id = newId(), reference = id.slice(0, 8).toUpperCase();
+  if (body.website) return reply(200, { reference }, origin);   // honeypot filled in: a bot, quietly ignored
+  const email = clean(body.email, 200);
+  const message = String(body.message || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim().slice(0, 4000);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: "Please enter a valid email address so we can reply." }, origin);
+  if (message.length < 5) return reply(400, { error: "Please write a short message." }, origin);
+
+  const day = today(), who = await visitorKey(request, env);
+  const mineKey = `intake/limits/${day}/msg-${who}.json`, allKey = `intake/limits/${day}/msg-total.json`;
+  const mine = (await getJSON(env, mineKey)) || { files: 0 }, all = (await getJSON(env, allKey)) || { files: 0 };
+  if (mine.files >= MESSAGES_PER_VISITOR || all.files >= MESSAGES_PER_DAY) {
+    return reply(429, { error: "Too many messages today. Please try again tomorrow." }, origin);
+  }
+  await putJSON(env, mineKey, { files: mine.files + 1 });
+  await putJSON(env, allKey, { files: all.files + 1 });
+
+  const msg = {
+    id, topic: CONTACT_TOPICS[body.topic] ? body.topic : "other", email, name: clean(body.name, 120),
+    reference: clean(body.reference, 60), message, created_at: Math.floor(Date.now() / 1000),
+  };
+  await putJSON(env, `intake/messages/${id}.json`, msg);
+  const alert = Promise.all([
+    (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
+      ? fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: contactText(id, msg), disable_web_page_preview: true }),
+        })
+      : Promise.resolve()).catch((err) => console.error("telegram contact alert failed", err)),
+    notifyNtfy(env, request, `Spectra message: ${CONTACT_TOPICS[msg.topic]}`, `Message ${reference} · see Telegram`, "high")
+      .catch((err) => console.error("ntfy contact alert failed", err)),
+  ]);
+  if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;
+  return reply(200, { reference }, origin);
+}
+
 async function abort(request, env, origin, id) {
   const body = await readBody(request);
   const p = body && await loadPending(env, id, body.code);
@@ -408,6 +470,7 @@ export async function handleIntake(request, env, url, ctx) {
     return reply(200, { code: found.code, ...limits(found.rec), part_size: PART_SIZE, types: Object.keys(MEDIA_TYPES) }, origin);
   }
   if (request.method === "POST" && path === "/u/ping") return ping(request, env, origin, ctx);
+  if (request.method === "POST" && path === "/u/contact") return contact(request, env, origin, ctx);
   if (request.method === "POST" && path === "/u/start") return start(request, env, origin);
   let m = path.match(/^\/u\/part\/([a-f0-9]{24})\/(\d{1,4})$/);
   if (request.method === "PUT" && m) return uploadPart(request, env, origin, m[1], m[2]);
@@ -431,6 +494,7 @@ export async function cleanupIntake(env, now = Date.now() / 1000) {
     ["intake/submissions/", days * 86400, async (rec, key) => {
       await env.BUCKET.delete([rec.key, key]);
     }],
+    ["intake/messages/", 90 * 86400, async (_rec, key) => { await env.BUCKET.delete(key); }],
   ]) {
     let cursor;
     do {
