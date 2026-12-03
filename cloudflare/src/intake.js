@@ -404,25 +404,26 @@ export function contactText(id, m) {
   ].filter((x) => x !== null).join("\n");
 }
 
-/* Emails a contact-form message to CONTACT_TO (support@doc-notary.com) through Resend. Needs the Worker
-   secret RESEND_API_KEY; without it this does nothing and the message still waits in the bucket and on
-   Telegram. Reply-To is the sender, so answering is just "Reply". CONTACT_FROM must be an address Resend
-   may send from: its default onboarding@resend.dev only delivers to the Resend account's own email. */
+/* Emails a contact-form message to CONTACT_TO (support@doc-notary.com, forwarded by ImprovMX) through
+   Brevo. Needs the Worker secret BREVO_API_KEY; without it this does nothing and the message still waits
+   in the bucket and on Telegram. CONTACT_FROM must be a sender or domain verified in Brevo. Reply-To is
+   the person who wrote, so answering is just "Reply". */
 export function contactEmail(id, m, env) {
   return {
-    from: env.CONTACT_FROM || "Spectra <onboarding@resend.dev>",
-    to: [env.CONTACT_TO],
-    reply_to: m.email,
+    sender: { name: "Spectra", email: env.CONTACT_FROM || env.CONTACT_TO },
+    to: [{ email: env.CONTACT_TO, name: "Spectra support" }],
+    replyTo: m.name ? { email: m.email, name: m.name } : { email: m.email },
     subject: `Spectra: ${CONTACT_TOPICS[m.topic] || "Other"} from ${m.name || m.email} [${id.slice(0, 8).toUpperCase()}]`,
-    text: contactText(id, m).replace("reply by email", "reply to this email to answer"),
+    textContent: contactText(id, m).replace("reply by email", "reply to this email to answer"),
+    tags: ["spectra-contact"],
   };
 }
 
 async function emailMessage(env, id, msg) {
-  if (!env.RESEND_API_KEY || !env.CONTACT_TO) return false;
-  const r = await fetch("https://api.resend.com/emails", {
+  if (!env.BREVO_API_KEY || !env.CONTACT_TO) return false;
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.RESEND_API_KEY}` },
+    headers: { "Content-Type": "application/json", Accept: "application/json", "api-key": env.BREVO_API_KEY },
     body: JSON.stringify(contactEmail(id, msg, env)),
   });
   if (!r.ok) console.error("contact email", r.status, (await r.text()).slice(0, 300));
