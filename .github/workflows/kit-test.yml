@@ -2,6 +2,8 @@ name: Kit test (temporary)
 on:
   push:
     branches: [tmp-gumroad-files]
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -41,6 +43,7 @@ jobs:
             -Pandroid.injected.signing.key.password=testpass123
       - name: Verify outputs
         run: |
+          exec > >(tee "$RUNNER_TEMP/result.txt") 2>&1
           ls -la android/app/build/outputs/apk/debug/ android/app/build/outputs/apk/release/ android/app/build/outputs/bundle/release/
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | head -3
@@ -48,3 +51,12 @@ jobs:
           "$BT/aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk | grep -E "^package|targetSdk|application-label:"
           unzip -p android/app/build/outputs/apk/release/app-release.apk assets/capacitor.config.json
           unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -E "assets/public/index.html"
+      - name: Report result back to the branch
+        if: always()
+        working-directory: .
+        run: |
+          { echo "job_status=${{ job.status }}"; echo "run=${{ github.run_id }}"; cat "$RUNNER_TEMP/result.txt" 2>/dev/null; } > kit-test-result.txt
+          git config user.name "kit-test-bot"; git config user.email "noreply@example.com"
+          git add kit-test-result.txt
+          git commit -m "Kit test result [skip ci]"
+          git push
