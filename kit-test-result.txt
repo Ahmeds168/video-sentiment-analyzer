@@ -1,28 +1,28 @@
 job_status=success
-run=47268538465
+run=47309881300
 android/app/build/outputs/apk/debug/:
 total 4504
-drwxr-xr-x 2 runner runner    4096 Dec  4 04:44 .
-drwxr-xr-x 4 runner runner    4096 Dec  4 04:44 ..
--rw-r--r-- 1 runner runner 4599028 Dec  4 04:43 app-debug.apk
--rw-r--r-- 1 runner runner     403 Dec  4 04:44 output-metadata.json
+drwxr-xr-x 2 runner runner    4096 Dec  4 09:49 .
+drwxr-xr-x 4 runner runner    4096 Dec  4 09:49 ..
+-rw-r--r-- 1 runner runner 4599028 Dec  4 09:49 app-debug.apk
+-rw-r--r-- 1 runner runner     403 Dec  4 09:49 output-metadata.json
 
 android/app/build/outputs/apk/release/:
 total 3196
-drwxr-xr-x 3 runner runner    4096 Dec  4 04:44 .
-drwxr-xr-x 4 runner runner    4096 Dec  4 04:44 ..
--rw-r--r-- 1 runner runner 3256153 Dec  4 04:44 app-release.apk
-drwxr-xr-x 4 runner runner    4096 Dec  4 04:44 baselineProfiles
--rw-r--r-- 1 runner runner     711 Dec  4 04:44 output-metadata.json
+drwxr-xr-x 3 runner runner    4096 Dec  4 09:49 .
+drwxr-xr-x 4 runner runner    4096 Dec  4 09:49 ..
+-rw-r--r-- 1 runner runner 3256153 Dec  4 09:49 app-release.apk
+drwxr-xr-x 4 runner runner    4096 Dec  4 09:49 baselineProfiles
+-rw-r--r-- 1 runner runner     711 Dec  4 09:49 output-metadata.json
 
 android/app/build/outputs/bundle/release/:
 total 2984
-drwxr-xr-x 2 runner runner    4096 Dec  4 04:44 .
-drwxr-xr-x 3 runner runner    4096 Dec  4 04:44 ..
--rw-r--r-- 1 runner runner 3047128 Dec  4 04:44 app-release.aab
+drwxr-xr-x 2 runner runner    4096 Dec  4 09:49 .
+drwxr-xr-x 3 runner runner    4096 Dec  4 09:49 ..
+-rw-r--r-- 1 runner runner 3047126 Dec  4 09:49 app-release.aab
 V2 Signer: certificate DN: CN=Test
-V2 Signer: certificate SHA-256 digest: f725c919e7ce989c16fdcc64c4afacb34c91da95dbf1909442e0c0814c22c078
-V2 Signer: certificate SHA-1 digest: 19b7504c250203ea96e1307e6d0d3ca2a7f0bed7
+V2 Signer: certificate SHA-256 digest: da8d463f3f14991ac898f16a5f003917c15b49cfc1845129a65edd2eec37be98
+V2 Signer: certificate SHA-1 digest: 08d47c2824c1c14dda8c30ce38267a543b3ea2ed
 Re-run with the -verbose and -certs options for more details.
 package: name='com.example.docnotary' versionCode='7' versionName='1.2.3' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
 targetSdkVersion:'36'
