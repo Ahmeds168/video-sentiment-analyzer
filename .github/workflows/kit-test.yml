@@ -1,0 +1,50 @@
+name: Kit test (temporary)
+on:
+  push:
+    branches: [tmp-gumroad-files]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kit-test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: kit-test/package-lock.json }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Debug build (same as android-apk.yml)
+        working-directory: kit-test/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Throwaway keystore + base64 round trip (simulates the secrets)
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.jks" -alias upload -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass testpass123 -keypass testpass123 -dname "CN=Test" -noprompt
+          base64 -w 0 "$RUNNER_TEMP/k.jks" > "$RUNNER_TEMP/k.b64"
+          base64 --decode "$RUNNER_TEMP/k.b64" > "$RUNNER_TEMP/release.jks"
+      - name: Set version (same as android-release.yml)
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode 7/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"1.2.3\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+      - name: Signed release (same as android-release.yml)
+        working-directory: kit-test/android
+        run: |
+          ./gradlew bundleRelease assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password=testpass123 \
+            -Pandroid.injected.signing.key.alias=upload \
+            -Pandroid.injected.signing.key.password=testpass123
+      - name: Verify outputs
+        run: |
+          ls -la android/app/build/outputs/apk/debug/ android/app/build/outputs/apk/release/ android/app/build/outputs/bundle/release/
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | head -3
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | tail -1
+          "$BT/aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk | grep -E "^package|targetSdk|application-label:"
+          unzip -p android/app/build/outputs/apk/release/app-release.apk assets/capacitor.config.json
+          unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -E "assets/public/index.html"

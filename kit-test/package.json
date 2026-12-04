@@ -1,0 +1,24 @@
+{
+  "name": "my-android-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Turns a website into a real Android app with Capacitor.",
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "icons": "node setup.mjs --icons-only",
+    "sync": "cap sync android",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "8.6.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
