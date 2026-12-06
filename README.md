@@ -273,11 +273,10 @@ you ──▶ Spectra (Colab) ── "Share with customer" ──uploads──�
 
 ### Protection against copying
 
-No web page can stop a screenshot or a phone camera, so the viewer combines deterrence with tracing:
+No web page can stop a screenshot or a phone camera, so the viewer relies on deterrence:
 
-* **Watermark:** every screen carries a faint, repeating "For <customer> · <link id> · <date>" stamp
-  (set *Customer name for the watermark* when sharing). A leaked screenshot shows whose link it came from.
-  Deleting the watermark in the browser's developer tools puts it straight back.
+* **Recipient name:** the customer name set when sharing appears on the opening screen and in the
+  footer ("Prepared for …"). There is no watermark over the report.
 * **No casual copying:** text selection, copy, right-click, drag, save (Ctrl/Cmd+S), view-source and
   print are blocked; printing produces only a notice. The video has no download button, picture-in-picture
   or casting.

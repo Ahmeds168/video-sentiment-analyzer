@@ -34,7 +34,7 @@ class ShareIn(BaseModel):
     include_video: bool = True
     allow_download: bool = False
     title: str | None = Field(None, max_length=120)
-    recipient: str | None = Field(None, max_length=80)     # watermarked on every screen of the shared view
+    recipient: str | None = Field(None, max_length=80)     # shown as "Prepared for …" in the shared view
 
 
 class CodeIn(BaseModel):

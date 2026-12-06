@@ -63,29 +63,11 @@ function agree(info) {
 
 /* ------------------------------------------------------------- protection */
 // No web page can stop screenshots or a phone camera. These measures stop casual copying, saving
-// and printing, and stamp every screen with who the report was sent to, so leaks can be traced.
-function watermarkText(info) {
-  const who = info.recipient ? `For ${info.recipient}` : "Confidential";
-  return `${who} · ${info.ref} · ${new Date().toLocaleDateString([], { dateStyle: "medium" })}`;
-}
-
-function watermark(info) {
-  const text = esc(watermarkText(info));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="220"><text x="20" y="130" transform="rotate(-24 210 110)" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600" fill="rgba(128,128,128,0.16)">${text}</text></svg>`;
-  const bg = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
-  let layer = $("#wm");
-  if (!layer) { layer = document.createElement("div"); layer.id = "wm"; layer.setAttribute("aria-hidden", "true"); document.body.appendChild(layer); }
-  layer.style.backgroundImage = bg;     // covers the whole page, the video included
+// and printing.
+function protect(info) {
   $("#confidential").textContent = info.recipient
     ? `Confidential report prepared for ${info.recipient}. Copying, recording or sharing it is not permitted.`
     : "Confidential report. Copying, recording or sharing it is not permitted.";
-}
-
-function protect(info) {
-  watermark(info);
-  // put the watermark back if someone deletes it in the browser's developer tools
-  new MutationObserver(() => { if (!document.getElementById("wm")) watermark(info); })
-    .observe(document.body, { childList: true });
 
   const p = $("#player");
   if (p) {
