@@ -12,7 +12,7 @@
 //
 // A cron trigger deletes expired shares and their files from the bucket.
 import { ASSETS } from "./assets.js";
-import { handleIntake, cleanupIntake } from "./intake.js";
+import { handleIntake, cleanupIntake, retryMessageEmails } from "./intake.js";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 const SECURITY = {
@@ -237,5 +237,6 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(cleanup(env).then((n) => console.log(`removed ${n} expired share(s)`)));
     ctx.waitUntil(cleanupIntake(env).then((n) => console.log(`removed ${n} old upload(s)`)));
+    ctx.waitUntil(retryMessageEmails(env).then((n) => n && console.log(`emailed ${n} waiting message(s)`)));
   },
 };

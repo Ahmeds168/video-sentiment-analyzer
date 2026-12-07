@@ -15,7 +15,7 @@
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
 //   POST /u/abort/{id}          { code }
 //   POST /u/ping                { path, ref, event? }  visit/action phone alerts (ntfy)
-//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> email + Telegram
+//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> email
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
@@ -299,7 +299,7 @@ async function complete(request, env, origin, id, ctx) {
   await putJSON(env, `intake/submissions/${id}.json`, submission);
   await env.BUCKET.delete(`intake/pending/${id}.json`);
   const alert = Promise.all([
-    notifyTelegram(env, id, submission).catch((err) => console.error("telegram alert failed", err)),
+    sendEmail(env, uploadEmail(id, submission, env)).catch((err) => console.error("upload email failed", err)),
     notifyNtfy(env, request, "Spectra: new video uploaded", ntfyText(id, submission), "high")
       .catch((err) => console.error("ntfy alert failed", err)),
   ]);
@@ -307,8 +307,8 @@ async function complete(request, env, origin, id, ctx) {
   return reply(200, { reference: id.slice(0, 8).toUpperCase(), filename: p.filename, files_left: filesLeft }, origin);
 }
 
-/* New-upload alert to Ahmed's phone. Needs two Worker secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
-   Without them this does nothing. Plain text (no Markdown) so customer-typed text can't break the message. */
+/* New-upload alert, emailed to CONTACT_TO (Telegram is blocked in Pakistan, so alerts go by email).
+   Plain text so customer-typed text can't break the message. */
 export function alertText(id, s) {
   const c = s.contact || {};
   const mb = (s.size || 0) / 1048576;
@@ -325,18 +325,21 @@ export function alertText(id, s) {
   return lines.filter(Boolean).join("\n");
 }
 
-async function notifyTelegram(env, id, submission) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
-  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: alertText(id, submission), disable_web_page_preview: true }),
-  });
-  if (!r.ok) console.error("telegram alert", r.status, (await r.text()).slice(0, 200));
-  return r.ok;
+export function uploadEmail(id, s, env) {
+  const c = s.contact || {};
+  const mail = {
+    sender: { name: "Spectra", email: env.CONTACT_FROM || env.CONTACT_TO },
+    to: [{ email: env.CONTACT_TO, name: "Spectra support" }],
+    subject: `Spectra: new upload ${String(s.filename || "").slice(0, 80)} [${id.slice(0, 8).toUpperCase()}]`,
+    textContent: alertText(id, s),
+    tags: ["spectra-upload"],
+  };
+  if (c.email) mail.replyTo = c.name ? { email: c.email, name: c.name } : { email: c.email };
+  return mail;
 }
 
 /* Phone alert through ntfy (topic in the NTFY_TOPIC var). ntfy topics are not private, so this text
-   never includes the customer's email, name, order number or notes: those stay in Telegram/the Inbox. */
+   never includes the customer's email, name, order number or notes: those stay in the email and the Inbox. */
 export function ntfyText(id, s) {
   const mb = (s.size || 0) / 1048576;
   return [
@@ -405,8 +408,8 @@ export function contactText(id, m) {
 }
 
 /* Emails a contact-form message to CONTACT_TO (support@doc-notary.com, forwarded by ImprovMX) through
-   Brevo. Needs the Worker secret BREVO_API_KEY; without it this does nothing and the message still waits
-   in the bucket and on Telegram. CONTACT_FROM must be a sender or domain verified in Brevo. Reply-To is
+   Brevo. Needs the Worker secret BREVO_API_KEY; without it nothing is sent, the message waits in the
+   bucket, and the hourly job keeps retrying until the email goes out. CONTACT_FROM must be a sender or domain verified in Brevo. Reply-To is
    the person who wrote, so answering is just "Reply". */
 export function contactEmail(id, m, env) {
   return {
@@ -419,15 +422,38 @@ export function contactEmail(id, m, env) {
   };
 }
 
-async function emailMessage(env, id, msg) {
-  if (!env.BREVO_API_KEY || !env.CONTACT_TO) return false;
+export async function sendEmail(env, mail) {
+  if (!env.BREVO_API_KEY || !env.CONTACT_TO) { console.error("email not sent: BREVO_API_KEY or CONTACT_TO missing"); return false; }
   const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json", "api-key": env.BREVO_API_KEY },
-    body: JSON.stringify(contactEmail(id, msg, env)),
+    body: JSON.stringify(mail),
   });
-  if (!r.ok) console.error("contact email", r.status, (await r.text()).slice(0, 300));
+  if (!r.ok) console.error("email", r.status, (await r.text()).slice(0, 300));
   return r.ok;
+}
+
+// Emails a stored message and records the result, so the hourly job can retry the ones that failed.
+async function emailMessage(env, id, msg) {
+  const ok = await sendEmail(env, contactEmail(id, msg, env));
+  if (ok) await putJSON(env, `intake/messages/${id}.json`, { ...msg, emailed: true });
+  return ok;
+}
+
+// Hourly: email any message from the last 14 days that hasn't been emailed yet.
+export async function retryMessageEmails(env, now = Date.now() / 1000) {
+  if (!env.BREVO_API_KEY || !env.CONTACT_TO) return 0;
+  let sent = 0, cursor;
+  do {
+    const list = await env.BUCKET.list({ prefix: "intake/messages/", cursor });
+    for (const o of list.objects) {
+      const msg = await getJSON(env, o.key);
+      if (!msg || msg.emailed || now - (msg.created_at || 0) > 14 * 86400) continue;
+      if (await emailMessage(env, msg.id, msg)) sent++;
+    }
+    cursor = list.truncated ? list.cursor : undefined;
+  } while (cursor);
+  return sent;
 }
 
 async function contact(request, env, origin, ctx) {
@@ -456,13 +482,7 @@ async function contact(request, env, origin, ctx) {
   await putJSON(env, `intake/messages/${id}.json`, msg);
   const alert = Promise.all([
     emailMessage(env, id, msg).catch((err) => console.error("contact email failed", err)),
-    (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
-      ? fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: contactText(id, msg), disable_web_page_preview: true }),
-        })
-      : Promise.resolve()).catch((err) => console.error("telegram contact alert failed", err)),
-    notifyNtfy(env, request, `Spectra message: ${CONTACT_TOPICS[msg.topic]}`, `Message ${reference} · see Telegram`, "high")
+    notifyNtfy(env, request, `Spectra message: ${CONTACT_TOPICS[msg.topic]}`, `Message ${reference} · see your email`, "high")
       .catch((err) => console.error("ntfy contact alert failed", err)),
   ]);
   if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;

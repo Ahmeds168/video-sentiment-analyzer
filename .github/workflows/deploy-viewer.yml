@@ -33,7 +33,9 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BREVO: ${{ secrets.BREVO_API_KEY }}
         run: |
+          if [ -n "$BREVO" ]; then echo "brevo=true" >> "$GITHUB_OUTPUT"; fi
           if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
               echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets first (Settings -> Secrets and variables -> Actions)."
@@ -72,3 +74,27 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: cloudflare
           command: deploy
+
+      # Optional: if the BREVO_API_KEY GitHub secret is set, copy it into the Worker so emails can be sent.
+      - name: Copy the email key to the Worker
+        if: steps.cfg.outputs.skip != 'true' && steps.cfg.outputs.brevo == 'true'
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          secrets: |
+            BREVO_API_KEY
+
+      # Prints only the NAMES of the Worker's secrets (never their values), to check email is set up.
+      - name: List the Worker's secret names
+        if: steps.cfg.outputs.skip != 'true'
+        continue-on-error: true
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: secret list
