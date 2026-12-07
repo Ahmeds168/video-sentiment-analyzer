@@ -6,13 +6,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Ask Brevo what happened (no secrets printed)
+      - name: Key type (prints only the kind of key, never the key)
         env:
           K: ${{ secrets.BREVO_API_KEY }}
         run: |
-          [ -n "$K" ] || { echo "NO BREVO_API_KEY SECRET"; exit 0; }
-          h=(-s -H "api-key: $K" -H "accept: application/json")
-          echo "== account (plan / status)"; curl "${h[@]}" https://api.brevo.com/v3/account | jq '{plan: .plan, relay: .relay.enabled, code: .code, message: .message}'
-          echo "== senders"; curl "${h[@]}" https://api.brevo.com/v3/senders | jq '[.senders[]? | {email, active}], .code, .message'
-          echo "== domains"; curl "${h[@]}" https://api.brevo.com/v3/senders/domains | jq '[.domains[]? | {domain_name, authenticated, verified}]'
-          echo "== email events today"; curl "${h[@]}" "https://api.brevo.com/v3/smtp/statistics/events?limit=30&days=2&sort=desc" | jq '[.events[]? | {date, event, email, subject, reason, from}]'
+          case "$K" in
+            xkeysib-*) echo "TYPE=api-key" ;;
+            xsmtpsib-*) echo "TYPE=smtp-key" ;;
+            *) echo "TYPE=other" ;;
+          esac
+          echo "LENGTH=${#K}"
+          [[ "$K" =~ [[:space:]] ]] && echo "HAS_SPACES=yes" || echo "HAS_SPACES=no"
