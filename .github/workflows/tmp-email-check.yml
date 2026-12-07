@@ -1,0 +1,18 @@
+name: Email check (temporary)
+on:
+  push:
+    branches: [tmp-email-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask Brevo what happened (no secrets printed)
+        env:
+          K: ${{ secrets.BREVO_API_KEY }}
+        run: |
+          [ -n "$K" ] || { echo "NO BREVO_API_KEY SECRET"; exit 0; }
+          h=(-s -H "api-key: $K" -H "accept: application/json")
+          echo "== account (plan / status)"; curl "${h[@]}" https://api.brevo.com/v3/account | jq '{plan: .plan, relay: .relay.enabled, code: .code, message: .message}'
+          echo "== senders"; curl "${h[@]}" https://api.brevo.com/v3/senders | jq '[.senders[]? | {email, active}], .code, .message'
+          echo "== domains"; curl "${h[@]}" https://api.brevo.com/v3/senders/domains | jq '[.domains[]? | {domain_name, authenticated, verified}]'
+          echo "== email events today"; curl "${h[@]}" "https://api.brevo.com/v3/smtp/statistics/events?limit=30&days=2&sort=desc" | jq '[.events[]? | {date, event, email, subject, reason, from}]'
