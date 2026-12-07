@@ -15,7 +15,7 @@
 //   POST /u/complete/{id}       { code, parts: [{ n, etag }] }          -> reference
 //   POST /u/abort/{id}          { code }
 //   POST /u/ping                { path, ref, event? }  visit/action phone alerts (ntfy)
-//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> email + Telegram
+//   POST /u/contact             { topic, email, name?, reference?, message }  contact form -> email
 //
 // Bucket layout (all private; Spectra reads and manages it with its R2 key):
 //   intake/codes/{CODE}.json          upload code: client, limits, expiry, usage
@@ -383,7 +383,7 @@ async function ping(request, env, origin, ctx) {
 }
 
 // POST /u/contact { topic, email, name?, reference?, message, website }: the website's contact form.
-// Stored privately in the bucket (deleted after 90 days), emailed to CONTACT_TO and sent by Telegram; the ntfy alert
+// Stored privately in the bucket (deleted after 90 days), emailed to the support inbox; the ntfy alert
 // carries only the topic, never the sender's details.
 export const CONTACT_TOPICS = {
   question: "Question", quote: "Order or quote", refund: "Refund", delete: "Delete my data",
@@ -404,14 +404,11 @@ export function contactText(id, m) {
   ].filter((x) => x !== null).join("\n");
 }
 
-/* Emails a contact-form message to CONTACT_TO (support@doc-notary.com, forwarded by ImprovMX) through
-   Brevo. Needs the Worker secret BREVO_API_KEY; without it this does nothing and the message still waits
-   in the bucket and on Telegram. CONTACT_FROM must be a sender or domain verified in Brevo. Reply-To is
-   the person who wrote, so answering is just "Reply". */
+/* CONTACT_INBOX can override the default recipient privately. Reply-To addresses the visitor. */
 export function contactEmail(id, m, env) {
   return {
     sender: { name: "Spectra", email: env.CONTACT_FROM || env.CONTACT_TO },
-    to: [{ email: env.CONTACT_TO, name: "Spectra support" }],
+    to: [{ email: env.CONTACT_INBOX || env.CONTACT_TO, name: "Spectra support" }],
     replyTo: m.name ? { email: m.email, name: m.name } : { email: m.email },
     subject: `Spectra: ${CONTACT_TOPICS[m.topic] || "Other"} from ${m.name || m.email} [${id.slice(0, 8).toUpperCase()}]`,
     textContent: contactText(id, m).replace("reply by email", "reply to this email to answer"),
@@ -420,7 +417,7 @@ export function contactEmail(id, m, env) {
 }
 
 async function emailMessage(env, id, msg) {
-  if (!env.BREVO_API_KEY || !env.CONTACT_TO) return false;
+  if (!env.BREVO_API_KEY || !(env.CONTACT_INBOX || env.CONTACT_TO)) return false;
   const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json", "api-key": env.BREVO_API_KEY },
@@ -454,17 +451,14 @@ async function contact(request, env, origin, ctx) {
     reference: clean(body.reference, 60), message, created_at: Math.floor(Date.now() / 1000),
   };
   await putJSON(env, `intake/messages/${id}.json`, msg);
-  const alert = Promise.all([
-    emailMessage(env, id, msg).catch((err) => console.error("contact email failed", err)),
-    (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
-      ? fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: contactText(id, msg), disable_web_page_preview: true }),
-        })
-      : Promise.resolve()).catch((err) => console.error("telegram contact alert failed", err)),
-    notifyNtfy(env, request, `Spectra message: ${CONTACT_TOPICS[msg.topic]}`, `Message ${reference} · see Telegram`, "high")
-      .catch((err) => console.error("ntfy contact alert failed", err)),
-  ]);
+  const alert = emailMessage(env, id, msg)
+    .catch((err) => {
+      console.error("contact email failed", err);
+      return false;
+    })
+    .then((sent) => notifyNtfy(env, request, `Spectra message: ${CONTACT_TOPICS[msg.topic]}`,
+      `Message ${reference} · ${sent ? "check email" : "email failed, check R2"}`, "high"))
+    .catch((err) => console.error("ntfy contact alert failed", err));
   if (ctx?.waitUntil) ctx.waitUntil(alert); else await alert;
   return reply(200, { reference }, origin);
 }
