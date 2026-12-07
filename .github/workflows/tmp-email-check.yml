@@ -6,14 +6,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Key type (prints only the kind of key, never the key)
+      - name: Ask Brevo (no secrets printed)
         env:
           K: ${{ secrets.BREVO_API_KEY }}
         run: |
-          case "$K" in
-            xkeysib-*) echo "TYPE=api-key" ;;
-            xsmtpsib-*) echo "TYPE=smtp-key" ;;
-            *) echo "TYPE=other" ;;
-          esac
-          echo "LENGTH=${#K}"
-          [[ "$K" =~ [[:space:]] ]] && echo "HAS_SPACES=yes" || echo "HAS_SPACES=no"
+          case "$K" in xkeysib-*) echo "RESULT key type: api-key";; xsmtpsib-*) echo "RESULT key type: smtp-key";; *) echo "RESULT key type: other";; esac
+          h=(-s -H "api-key: $K" -H "accept: application/json")
+          curl "${h[@]}" https://api.brevo.com/v3/account | jq -c '{RESULT_account: (.email // .message), credits: [.plan[]? | {type, credits}]}'
+          curl "${h[@]}" https://api.brevo.com/v3/senders | jq -c '{RESULT_senders: [.senders[]? | {email, active}]}'
+          curl "${h[@]}" https://api.brevo.com/v3/senders/domains | jq -c '{RESULT_domains: [.domains[]? | {domain_name, authenticated, verified}]}'
