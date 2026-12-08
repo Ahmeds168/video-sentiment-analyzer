@@ -22,6 +22,10 @@ const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span 
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
 
+// Whisper reports ISO codes ("hi"); show names ("Hindi"). The browser knows every language's name.
+const langName = (code) => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch { return code; } };
+const withLangNames = (text) => String(text || "").replace(/\(language: ([a-z]{2,3})\b/g, (_, c) => `(language: ${langName(c)}`);
+
 // Size the player for video unless the file has no picture. Older reports have no has_video, so fall
 // back to whether any visual check ran (face analysis alone can be skipped when OpenCV is broken).
 const isAudioOnly = (m) => m?.has_video != null ? !m.has_video
@@ -61,7 +65,7 @@ function render(r, keep = false) {
   } else player.closest(".media-card").hidden = true;
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
-    m.language && `<span>Language: ${esc(m.language)}${m.language_source === "chosen" ? " (chosen)" : ""}${m.translated ? " → English" : ""}</span>`,
+    m.language && `<span>Language: ${esc(langName(m.language))}${m.language_source === "chosen" ? " (chosen)" : ""}${m.translated ? " → English" : ""}</span>`,
     !READ_ONLY && m.whisper_model && `<span>Whisper: ${esc(m.whisper_model)}</span>`,
     !READ_ONLY && m.mode && `<span>Mode: ${esc(m.mode)}</span>`,
     (o.speakers || []).length && `<span>Speakers: ${o.speakers.length}</span>`,
@@ -73,7 +77,7 @@ function render(r, keep = false) {
 
   $("#risk-num").textContent = o.risk_score;
   $("#risk-level").textContent = o.risk_level; $("#risk-level").className = `pill ${o.risk_level}`;
-  $("#summary").textContent = o.summary;
+  $("#summary").textContent = withLangNames(o.summary);     // older reports stored the code
   $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
   $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
 

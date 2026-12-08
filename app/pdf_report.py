@@ -63,6 +63,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
     meta, o = report.get("meta") or {}, report.get("overall") or {}
     profiles = meta.get("speaker_profiles") or {}
     from .pipeline.verify import GENRES, ROLES
+    from .pipeline.transcribe import language_name
     name_of = lambda sid: (profiles.get(sid) or {}).get("name") or sid
     role_of = lambda sid: ROLES.get((profiles.get(sid) or {}).get("role") or "", "")
     segs = report.get("segments") or []
@@ -70,7 +71,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
     transcript_only = transcript_only or meta.get("report_kind") == "transcript"
     story = [Paragraph("SPECTRA · TRANSCRIPT" if transcript_only else "SPECTRA · ANALYSIS REPORT", small), Spacer(1, 3), Paragraph(_t(title), h1)]
     bits = [f"Length {_time(meta.get('duration'))}" if meta.get("duration") else None,
-            f"Language: {meta.get('language')}" + (" (translated to English)" if meta.get("translated") else "") if meta.get("language") else None,
+            f"Language: {language_name(meta.get('language'))}" + (" (translated to English)" if meta.get("translated") else "") if meta.get("language") else None,
             f"Speakers: {len(o.get('speakers') or [])}" if o.get("speakers") else None,
             f"Type: {GENRES[meta['genre']][0]}" if meta.get("genre") in GENRES and meta.get("genre") != "auto" else None,
             f"Generated {time.strftime('%d %b %Y')}"]

@@ -83,7 +83,16 @@ def attach_original(analysis: list[Segment], original: list[Segment]) -> None:
 
 
 LANGUAGES = {"ur": "Urdu", "hi": "Hindi", "pa": "Punjabi", "sd": "Sindhi", "ps": "Pashto", "en": "English",
-             "ar": "Arabic", "fa": "Persian", "bn": "Bengali"}
+             "ar": "Arabic", "fa": "Persian", "bn": "Bengali", "gu": "Gujarati", "mr": "Marathi", "ta": "Tamil",
+             "te": "Telugu", "ne": "Nepali", "tr": "Turkish", "zh": "Chinese", "es": "Spanish", "fr": "French",
+             "de": "German", "ru": "Russian", "ms": "Malay", "id": "Indonesian", "so": "Somali", "sw": "Swahili"}
+
+
+def language_name(code: str | None) -> str:
+    """'hi' -> 'Hindi'. Whisper reports ISO codes; people should see names."""
+    if not code:
+        return "unknown"
+    return LANGUAGES.get(str(code).lower(), str(code))
 
 
 def resolve_model_size(size: str, device: str) -> str:

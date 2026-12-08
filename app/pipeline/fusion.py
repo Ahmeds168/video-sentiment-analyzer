@@ -809,7 +809,8 @@ def summarize_no_speech(report: dict, s: ScoringSettings) -> str:
 def summarize(report: dict, s: ScoringSettings) -> str:
     meta, o, segs = report["meta"], report["overall"], report["segments"]
     parts = []
-    lang = meta.get("language") or "unknown"
+    from .transcribe import language_name
+    lang = language_name(meta.get("language"))
     tr = ", translated to English for analysis" if meta.get("translated") else ""
     parts.append(f"Analysed {fmt_time(meta.get('duration') or segs[-1]['end'])} of media in "
                  f"{len(segs)} speech segments (language: {lang}{tr}).")

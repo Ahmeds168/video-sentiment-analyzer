@@ -40,3 +40,9 @@ def test_fill_gaps_adds_translated_urdu_line(monkeypatch):
     assert [s.text for s in analysis] == ["Where is Sahil?", "How do you determine that?"]
     assert analysis[0].original_text == "ساحل کہاں ہے"
     assert ("transcribe", None) in calls and ("translate", "ur") in calls
+
+
+def test_language_names():
+    from app.pipeline.transcribe import language_name
+    assert language_name("hi") == "Hindi" and language_name("UR") == "Urdu"
+    assert language_name("xx") == "xx" and language_name(None) == "unknown"
