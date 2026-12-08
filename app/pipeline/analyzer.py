@@ -289,9 +289,15 @@ class VideoAnalyzer:
         }
         def scan(base: float, span: float):
             p(base, "Scanning frames for disturbing content")
-            return self.visual_content.analyze(
-                str(path), info["duration"], self.tax.scoring.low,
-                progress=lambda f: p(base + span * f, f"Scanning frames for disturbing content · {round(f * 100)}%"))
+            try:
+                return self.visual_content.analyze(
+                    str(path), info["duration"], self.tax.scoring.low,
+                    progress=lambda f: p(base + span * f, f"Scanning frames for disturbing content · {round(f * 100)}%"))
+            except Exception as exc:     # a broken OpenCV/vision install shouldn't cost the whole report
+                print(f"Frame scan skipped: {exc}", flush=True)
+                meta["modalities"]["visual_content"] = False
+                meta.setdefault("skipped", []).append(f"On-screen content check: {exc}")
+                return None
 
         if not segments:
             visual = scan(0.25, 0.7) if scan_frames else None
@@ -310,7 +316,13 @@ class VideoAnalyzer:
         face_out = [None] * len(segments)
         if meta["modalities"]["face"]:
             p(0.84, "Analysing facial expressions")
-            face_out = self.visual.analyze(str(path), segments)
+            try:
+                face_out = self.visual.analyze(str(path), segments)
+            except Exception as exc:     # e.g. "module 'cv2' has no attribute 'CascadeClassifier'" on Colab
+                print(f"Face analysis skipped: {exc}", flush=True)
+                face_out = [None] * len(segments)
+                meta["modalities"]["face"] = False
+                meta.setdefault("skipped", []).append(f"Facial expressions: {exc}")
 
         visual = scan(0.86, 0.08) if scan_frames else None
 
