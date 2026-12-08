@@ -43,6 +43,7 @@ class SafetyChecker:
 
     def __init__(self, settings, device: str, cfg: dict):
         self.name = settings.safety_model
+        self.cache_dir = getattr(settings, "safety_cache_dir", None)
         self.device = device
         self.custom = dict((cfg.get("safety") or {}).get("custom_policies") or {})
         self._model = self._proc = None
@@ -64,7 +65,9 @@ class SafetyChecker:
             kwargs["device_map"] = "cuda"
         else:
             kwargs["torch_dtype"] = torch.float32
-        self._proc = T.AutoProcessor.from_pretrained(self.name)
+        if self.cache_dir:
+            kwargs["cache_dir"] = self.cache_dir
+        self._proc = T.AutoProcessor.from_pretrained(self.name, **({"cache_dir": self.cache_dir} if self.cache_dir else {}))
         self._model = T.ShieldGemma2ForImageClassification.from_pretrained(self.name, **kwargs).eval()
         builtin = list(getattr(self._proc, "policy_definitions", {}) or {})
         for policy, word in BUILTIN_POLICY_WORDS.items():

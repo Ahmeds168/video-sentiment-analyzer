@@ -135,6 +135,8 @@ class Settings:
     # Gated on Hugging Face: accept Google's terms once and set HF_TOKEN. "off" to skip.
     safety_model: str = field(default_factory=lambda: _env("SAFETY_MODEL", "google/shieldgemma-2-4b-it"))
     safety_max_frames: int = field(default_factory=lambda: int(_env("SAFETY_MAX_FRAMES", "120")))
+    # where it downloads (about 8.6 GB): Colab puts it on local disk, not a free Google Drive
+    safety_cache_dir: str | None = field(default_factory=lambda: os.getenv("VSA_SAFETY_CACHE") or None)
     # second check of flagged passages by a language model (None = on with a GPU, off on CPU)
     enable_verify: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_VERIFY"))
     verify_model: str = field(default_factory=lambda: _env("VERIFY_MODEL", "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"))
