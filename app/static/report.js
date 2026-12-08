@@ -22,6 +22,10 @@ const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span 
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
 
+// Size the player for video unless the file has no picture. Older reports have no has_video, so fall
+// back to whether any visual check ran (face analysis alone can be skipped when OpenCV is broken).
+const isAudioOnly = (m) => (m?.has_video != null ? !m.has_video : !(m?.modalities?.face || m?.modalities?.visual_content));
+
 // A "Transcript" order: show the searchable transcript and hide every score, chart and flag.
 const isTranscript = (r) => r?.meta?.report_kind === "transcript";
 const isAnalysis = (r) => r?.meta?.report_kind === "analysis";       // scores only: no full transcript
@@ -46,7 +50,7 @@ function render(r, keep = false) {
   const player = $("#player");
   if (mediaUrl) {
     if (!keep) { player.src = mediaUrl; player.hidden = false; }
-    player.classList.toggle("audio-only", !m.modalities?.face);
+    player.classList.toggle("audio-only", isAudioOnly(m));
     if ($("#attach")) $("#attach").hidden = true;
   } else if (fromFile && r.segments?.length && $("#attach")) {
     // report opened from a JSON file: keep the card so the original video can be attached

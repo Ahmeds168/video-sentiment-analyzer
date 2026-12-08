@@ -277,6 +277,7 @@ class VideoAnalyzer:
             "translated": tr["translated"],
             "mode": mode,
             "device": self.device,
+            "has_video": bool(info["has_video"]),
             "modalities": {"text": bool(info["has_audio"]),
                            "voice": bool(self.s.enable_audio and info["has_audio"]),
                            "face": bool(self.s.enable_visual and info["has_video"]),

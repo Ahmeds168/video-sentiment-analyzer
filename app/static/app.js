@@ -101,7 +101,7 @@ $("#attach-file").addEventListener("change", (e) => {
   if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
   mediaUrl = URL.createObjectURL(f);
   const p = $("#player"); p.src = mediaUrl; p.hidden = false; $("#attach").hidden = true;
-  p.classList.toggle("audio-only", !report.meta.modalities?.face);
+  p.classList.toggle("audio-only", isAudioOnly(report.meta));
 });
 
 /* --------------------------------------------------------------- history */

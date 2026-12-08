@@ -30,7 +30,7 @@ MIN_MINUTES, MAX_MINUTES = 5, 366 * 24 * 60
 
 # Only what the customer view needs. Raw model outputs, server paths and internal ids stay private.
 META_KEEP = {"filename", "duration", "language", "language_probability", "language_source", "translated",
-             "modalities", "speaker_profiles", "genre"}     # no model list: customers see results, not the toolkit
+             "modalities", "speaker_profiles", "genre", "has_video"}     # no model list: customers see results, not the toolkit
 SEGMENT_KEEP = {"id", "start", "end", "text", "original_text", "speaker", "sentiment", "valence",
                 "emotions_text_top", "emotions", "categories", "attribution", "attribution_source",
                 "face_ratio", "tone_mismatch"}
@@ -46,7 +46,7 @@ def customer_report(report: dict, title: str | None = None) -> dict:
 
 # A "Transcript" order gets the searchable transcript and nothing else: no scores, emotions or flags
 # leave this server, so they can't be read from the link or its JSON either.
-TRANSCRIPT_META = {"filename", "duration", "language", "language_probability", "language_source", "translated"}
+TRANSCRIPT_META = {"filename", "duration", "language", "language_probability", "language_source", "translated", "has_video"}
 TRANSCRIPT_SEGMENT = ("id", "start", "end", "text", "original_text", "speaker")
 
 
