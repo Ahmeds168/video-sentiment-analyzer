@@ -914,15 +914,23 @@ def frame_category_scores(probs: dict[str, float], vcfg: dict) -> dict[str, floa
 
 
 def _persistent(raw: list[tuple[float, float]], k: int, interval: float) -> list[tuple[float, float]]:
-    """With k >= 2 a frame keeps its score only as far as a neighbouring frame (within ~1.5
-    sampling steps) supports it: isolated one-frame spikes are dropped, steady scenes kept."""
+    """A frame keeps its score only as far as a run of k neighbouring frames (each within ~1.5
+    sampling steps of the next) supports it: its score becomes the best, over every run of k
+    frames that includes it, of the run's lowest score. Short spikes are dropped, steady scenes kept."""
     if k < 2 or len(raw) < 2:
         return raw
+    step = 1.5 * interval + 1e-6
     out = []
     for i, (t, v) in enumerate(raw):
-        neigh = [raw[j][1] for j in (i - 1, i + 1)
-                 if 0 <= j < len(raw) and abs(raw[j][0] - t) <= 1.5 * interval + 1e-6]
-        out.append((t, min(v, max(neigh)) if neigh else 0.0))
+        best = 0.0
+        for start in range(i - k + 1, i + 1):
+            end = start + k - 1
+            if start < 0 or end >= len(raw):
+                continue
+            if any(raw[j + 1][0] - raw[j][0] > step for j in range(start, end)):
+                continue                                     # a gap in sampling breaks the run
+            best = max(best, min(x for _, x in raw[start:end + 1]))
+        out.append((t, best))
     return out
 
 
@@ -954,7 +962,7 @@ def aggregate_visual(visual: dict | None, vcfg: dict | None, s: ScoringSettings)
                         "severity": "none", "intervals": [], "evidence": [], "dismissed": True})
             continue
         raw = [(f["t"], float(f["scores"].get(cid, 0.0))) for f in frames]
-        scored = _persistent(raw, persist, interval)
+        scored = _persistent(raw, int(c.get("min_consecutive", persist)), interval)
         peak = max((v for _, v in scored), default=0.0)
         flagged_t = [t for t, v in scored if v >= s.flag_threshold]
         spans = _intervals(flagged_t, interval, gap)

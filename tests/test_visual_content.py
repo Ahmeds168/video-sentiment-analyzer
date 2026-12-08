@@ -181,3 +181,23 @@ def test_reviewer_can_dismiss_and_restore_a_visual_flag():
         fusion.rescore_report(rep, {"visual:nope": "dismissed"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
     with pytest.raises(ValueError):
         fusion.rescore_report(rep, {"visual:nudity": "maybe"}, TAX.categories, TAX.groups, S, visual_cfg=VCFG)
+
+
+def test_persistence_runs_of_k_frames():
+    from app.pipeline.fusion import _persistent
+    raw = [(0, 0.0), (1, 0.9), (2, 0.9), (3, 0.9), (4, 0.0), (5, 0.8), (6, 0.8), (7, 0.8), (8, 0.8), (9, 0.1)]
+    two = dict(_persistent(raw, 2, 1.0))
+    assert two[1] == 0.9 and two[0] == 0.0                      # k=2: same as before
+    four = dict(_persistent(raw, 4, 1.0))
+    assert four[1] == 0.0 and four[3] == 0.0                     # a 3-frame burst no longer counts
+    assert four[5] == 0.8 and four[8] == 0.8 and four[9] == 0.1  # a 4-frame run does
+    gap = [(0, 0.9), (1, 0.9), (5, 0.9), (6, 0.9)]
+    assert all(v == 0.0 for _, v in _persistent(gap, 4, 1.0))   # a sampling gap breaks the run
+
+
+def test_self_harm_needs_four_frames():
+    import yaml
+    cfg = yaml.safe_load(open("config/visual_content.yaml"))
+    sh = next(c for c in cfg["categories"] if c["id"] == "self_harm_imagery")
+    assert sh["min_consecutive"] == 4
+    assert any("milkshake" in p for p in cfg["neutral_prompts"])

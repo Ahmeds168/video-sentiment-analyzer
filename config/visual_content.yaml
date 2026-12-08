@@ -64,6 +64,9 @@ categories:
     label: Self-harm imagery
     prompts:
       - "a photo of self-harm cuts on an arm"
+    # Close-ups of arms and hands (holding a phone, a glass, food) look similar to the model, and
+    # real self-harm imagery is rarely a 2-second flash: it must hold for 4 frames in a row.
+    min_consecutive: 4
 
   - id: explosions_fire
     label: Explosions / destruction
@@ -89,6 +92,10 @@ neutral_prompts:
   - "a photo of text or a slide on a screen"
   - "a photo of a landscape"
   - "a photo of food"
+  - "a photo of a drink, milkshake or juice in a glass"
+  - "a photo of a person taking a photo of food or a drink with a phone"
+  - "a close-up photo of a hand holding a glass, a cup or a phone"
+  - "a close-up photo of a person's arm or wrist with a watch or bracelet"
   - "a photo of an animal"
   - "a photo of a car parked on a road"
   - "a photo of a kitchen knife on a table with vegetables"
