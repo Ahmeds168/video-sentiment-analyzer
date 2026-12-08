@@ -6,6 +6,7 @@
 //
 //   npm i --no-save javascript-obfuscator@4.1.1 && node cloudflare/protect.mjs
 import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import JavaScriptObfuscator from "javascript-obfuscator";
 
@@ -38,16 +39,20 @@ const app = JavaScriptObfuscator.obfuscate(bundle, {
 const minCss = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{}:;,>])\s*/g, "$1").replace(/;}/g, "}").trim();
 const minHtml = (html) => html.replace(/<!--[\s\S]*?-->/g, "").replace(/>\s+</g, "><").replace(/\n\s*/g, " ").trim();
 
+// Browsers cache /assets/* for 10 minutes; a content hash in the URL makes every deploy load at once.
+const hash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 10);
+const css = minCss(ASSETS["style.css"]);
 const viewer = minHtml(ASSETS["viewer.html"].replace(
   /<script src="\/assets\/report\.js" defer><\/script>\s*<script src="\/assets\/viewer\.js" defer><\/script>/,
-  '<script src="/assets/app.js" defer></script>'));
+  `<script src="/assets/app.js?v=${hash(app)}" defer></script>`)
+  .replace('href="/assets/style.css"', `href="/assets/style.css?v=${hash(css)}"`));
 if (!viewer.includes("/assets/app.js")) throw new Error("viewer.html script tags not found");
 
 const assets = {
   "viewer.html": viewer,
   "notice.html": minHtml(ASSETS["notice.html"]),
   "app.js": app,
-  "style.css": minCss(ASSETS["style.css"]),
+  "style.css": css,
 };
 const body = Object.entries(assets).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",\n");
 writeFileSync(out, `// Generated and protected at deploy time.\nexport const ASSETS = {\n${body},\n};\n`);
