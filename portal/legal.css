@@ -20,6 +20,7 @@
   .price-row.head { display: none; }
   .price-row:nth-child(2) { border-top: 0; }
   .price-row span:nth-child(4)::before { content: "PKR "; }
+  .price-row span.no-pkr { display: none; }
   .price-row span:nth-child(4) { color: var(--muted); font-size: 14px; }
 }
 
