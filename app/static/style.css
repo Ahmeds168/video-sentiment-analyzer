@@ -190,6 +190,11 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .tag { font-size: 11px; padding: 1px 8px; border-radius: 99px; color: #fff; background: var(--none); }
 .tag.low { background: var(--low); } .tag.medium { background: var(--medium); } .tag.high { background: var(--high); }
 .seg.neg { border-left-color: var(--high); } .seg.pos { border-left-color: var(--good); }
+.tr-search { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 8px; }
+.tr-search .field { flex: 1 1 260px; min-width: 0; }
+.tr-search .btn { padding: 6px 12px; }
+.seg mark { background: #fde68a; color: #1b1b1f; border-radius: 3px; padding: 0 1px; }
+.seg.hit { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .foot { margin: 40px auto 32px; border-top: 1px solid var(--border); padding-top: 16px; }
 .foot summary { cursor: pointer; font-size: 14px; color: var(--muted); }

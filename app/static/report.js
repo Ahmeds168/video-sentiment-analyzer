@@ -6,7 +6,7 @@ const fmt = (t) => { t = Math.max(0, Math.round(t)); const m = Math.floor(t / 60
 const pct = (x) => `${Math.round((x || 0) * 100)}%`;
 
 let file = null, report = null, mediaUrl = null, charts = [], currentJob = null, fromFile = false;
-let names = {}, spkFilter = null;
+let names = {}, spkFilter = null, trQuery = "", trHit = -1;
 const SPK_COLORS = ["#4f46e5", "#0f9d8a", "#e36b2c", "#c2417d", "#2b8fd6", "#8a6d1f", "#6b4fd8", "#3f8a3a"];
 const spkColor = (id) => { const i = (report?.overall?.speakers || []).findIndex((s) => s.id === id); return SPK_COLORS[(i < 0 ? 0 : i) % SPK_COLORS.length]; };
 const spkName = (id) => names[id] || id;
@@ -54,7 +54,7 @@ function render(r, keep = false) {
   $("#flags").innerHTML = (o.flags || []).map((f) => `<span class="chip" data-cat="${f.id}"><b>${esc(f.label)}</b> · ${f.peak.toFixed(2)}</span>`).join("");
   $("#flags").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => openEvidence(c.dataset.cat)));
 
-  if (!keep) spkFilter = null;
+  if (!keep) { spkFilter = null; trQuery = ""; if ($("#tr-q")) $("#tr-q").value = ""; }
   names = Object.fromEntries(Object.entries(m.speaker_profiles || {}).filter(([, p]) => p.name).map(([k, p]) => [k, p.name]));
   renderSpeakers(o.speakers || []);
   renderContext(r);
@@ -184,19 +184,69 @@ function renderTranscript(segs) {
           <option value="own" ${chosen === "own" ? "selected" : ""}>Speaker's own view</option>
           <option value="quoted" ${chosen === "quoted" ? "selected" : ""}>Quoting / describing others</option>
         </select></div>`;
-    return `<div class="seg ${cls}" data-t="${s.start}" data-spk="${esc(s.speaker || "")}"><span class="t">${fmt(s.start)}</span><div>${multi ? who(s.speaker) : ""}<div>${esc(s.text)}</div>
+    return `<div class="seg ${cls}" data-t="${s.start}" data-spk="${esc(s.speaker || "")}"><span class="t">${fmt(s.start)}</span><div>${multi ? who(s.speaker) : ""}<div class="tx">${esc(s.text)}</div>
       ${s.original_text ? `<div class="orig">${esc(s.original_text)}</div>` : ""}${tags ? `<div class="tags">${tags}</div>` : ""}${att}</div></div>`;
   }).join("");
   $("#transcript").querySelectorAll(".seg").forEach((el) => {
     el.addEventListener("click", (e) => { if (!e.target.closest(".att")) seek(+el.dataset.t); });
-    el.hidden = !!spkFilter && el.dataset.spk !== spkFilter;
   });
+  applyTranscriptFilter();
   $("#transcript").querySelectorAll("select.att").forEach((sel) => sel.addEventListener("change", () => setAttribution(sel)));
   const player = $("#player");
   player.ontimeupdate = () => {
     const t = player.currentTime;
     $("#transcript").querySelectorAll(".seg").forEach((el, i) => el.classList.toggle("active", t >= segs[i].start && t < segs[i].end));
   };
+}
+
+/* ------------------------------------------------------- transcript search */
+// Searches the English text, the original Urdu/Punjabi and the speaker's name; shows only matching
+// lines, highlights the matches, and steps through them with Enter / the arrow buttons.
+const norm = (t) => String(t || "").toLowerCase().normalize("NFKC");
+function mark(text, q) {
+  const raw = String(text || "");
+  if (!q) return esc(raw);
+  const low = norm(raw);
+  if (low.length !== raw.length) return esc(raw);          // normalisation changed offsets: don't risk a wrong highlight
+  let out = "", i = 0, j;
+  while ((j = low.indexOf(q, i)) !== -1) { out += esc(raw.slice(i, j)) + `<mark>${esc(raw.slice(j, j + q.length))}</mark>`; i = j + q.length; }
+  return out + esc(raw.slice(i));
+}
+function applyTranscriptFilter() {
+  if (!report) return;
+  const q = norm(trQuery.trim()), segs = report.segments || [];
+  const els = [...document.querySelectorAll("#transcript .seg")];
+  let hits = 0;
+  els.forEach((el, i) => {
+    const s = segs[i] || {};
+    const spkOk = !spkFilter || el.dataset.spk === spkFilter;
+    const match = !q || [s.text, s.original_text, spkName(s.speaker)].some((t) => norm(t).includes(q));
+    el.hidden = !(spkOk && match);
+    el.classList.remove("hit");
+    const tx = el.querySelector(".tx"), orig = el.querySelector(".orig");
+    if (tx) tx.innerHTML = mark(s.text, q);
+    if (orig) orig.innerHTML = mark(s.original_text, q);
+    if (q && spkOk && match) hits++;
+  });
+  trHit = -1;
+  const count = $("#tr-count");
+  if (count) count.textContent = q ? (hits ? `${hits} line${hits === 1 ? "" : "s"} match` : "No matches") : "";
+  ["#tr-prev", "#tr-next"].forEach((b) => { if ($(b)) $(b).hidden = !q || hits < 2; });
+}
+function stepMatch(dir) {
+  const els = [...document.querySelectorAll("#transcript .seg:not([hidden])")];
+  if (!els.length || !trQuery.trim()) return;
+  trHit = (trHit + dir + els.length) % els.length;
+  els.forEach((el, i) => el.classList.toggle("hit", i === trHit));
+  els[trHit].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  $("#tr-count").textContent = `${trHit + 1} of ${els.length} lines`;
+}
+if ($("#tr-q")) {
+  let timer;
+  $("#tr-q").addEventListener("input", (e) => { clearTimeout(timer); timer = setTimeout(() => { trQuery = e.target.value; applyTranscriptFilter(); }, 150); });
+  $("#tr-q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); trQuery = e.target.value; if (trHit === -1 && !document.querySelector("#transcript .hit")) applyTranscriptFilter(); stepMatch(e.shiftKey ? -1 : 1); } });
+  $("#tr-next").addEventListener("click", () => stepMatch(1));
+  $("#tr-prev").addEventListener("click", () => stepMatch(-1));
 }
 
 /* ------------------------------------------------------------- speakers */
