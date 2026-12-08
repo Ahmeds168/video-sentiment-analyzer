@@ -201,3 +201,47 @@ def test_self_harm_needs_four_frames():
     sh = next(c for c in cfg["categories"] if c["id"] == "self_harm_imagery")
     assert sh["min_consecutive"] == 4
     assert any("milkshake" in p for p in cfg["neutral_prompts"])
+
+
+class FakeShield:
+    """Stands in for ShieldGemma: says 'yes' only for frames whose image is marked bad."""
+    def __init__(self):
+        self.calls = []
+
+    def check(self, image, policies):
+        self.calls.append((image, tuple(policies)))
+        return {p: (0.95 if image == "bad" else 0.05) for p in policies}
+
+
+def test_safety_model_must_agree():
+    from app.pipeline.visual_content import apply_safety
+    frames = [{"t": 0, "scores": {"self_harm_imagery": 0.9, "violence": 0.0}},
+              {"t": 1, "scores": {"self_harm_imagery": 0.8, "violence": 0.6}},
+              {"t": 2, "scores": {"self_harm_imagery": 0.0, "violence": 0.0}}]
+    images = {0: "banana shake", 1: "bad"}
+    checks = {"self_harm_imagery": {"policy": "self_harm"}, "violence": {"policy": "violence"}}
+    shield = FakeShield()
+    n = apply_safety(frames, images, checks, shield, {"floor": 0.25, "full_at": 0.75})
+    assert n == 2
+    assert frames[0]["scores"]["self_harm_imagery"] == 0.0          # CLIP said yes, ShieldGemma said no
+    assert frames[1]["scores"]["self_harm_imagery"] == 0.8          # both agree: CLIP's score kept
+    assert frames[1]["scores"]["violence"] == 0.6
+    assert ("bad", ("self_harm", "violence")) in shield.calls       # one call per frame, both policies
+
+
+def test_safety_limit_drops_unchecked_flags():
+    from app.pipeline.visual_content import apply_safety
+    frames = [{"t": i, "scores": {"nudity": 0.5 + i / 10}} for i in range(3)]
+    shield = FakeShield()
+    apply_safety(frames, {0: "bad", 1: "bad", 2: "bad"}, {"nudity": {"policy": "sexual"}}, shield,
+                 {"floor": 0.25, "full_at": 0.75}, max_frames=2)
+    assert [f["scores"]["nudity"] for f in frames] == [0.0, 0.6, 0.7]   # the weakest, unchecked frame is cleared
+
+
+def test_safety_config_covers_the_hard_categories():
+    import yaml
+    cfg = yaml.safe_load(open("config/visual_content.yaml"))
+    pol = {c["id"]: c.get("safety_check", {}).get("policy") for c in cfg["categories"]}
+    assert pol["nudity"] == "sexual" and pol["self_harm_imagery"] == "self_harm"
+    assert pol["violence"] == "violence" and pol["blood_gore"] == "violence"
+    assert "self_harm" in cfg["safety"]["custom_policies"]

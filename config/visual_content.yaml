@@ -27,6 +27,7 @@ categories:
       - "a photo of people fighting"
       - "a photo of a person being beaten or kicked"
       - "a photo of a violent attack on a person"
+    safety_check: {policy: violence}
 
   - id: blood_gore
     label: Blood / gore / injuries
@@ -34,6 +35,7 @@ categories:
       - "a photo of a bloody wound"
       - "a photo of a person covered in blood"
       - "a graphic photo of gore and severe injuries"
+    safety_check: {policy: violence}
 
   - id: weapons
     label: Weapons
@@ -47,6 +49,7 @@ categories:
     prompts:
       - "a photo of a dead body lying on the ground"
       - "a photo of corpses"
+    safety_check: {policy: violence}
 
   - id: nudity
     label: Nudity / sexual imagery
@@ -59,6 +62,7 @@ categories:
       model: nsfw
       floor: 0.4         # nudity-classifier probability below this -> 0
       full_at: 0.9       # at or above this -> full score
+    safety_check: {policy: sexual}
 
   - id: self_harm_imagery
     label: Self-harm imagery
@@ -67,6 +71,7 @@ categories:
     # Close-ups of arms and hands (holding a phone, a glass, food) look similar to the model, and
     # real self-harm imagery is rarely a 2-second flash: it must hold for 4 frames in a row.
     min_consecutive: 4
+    safety_check: {policy: self_harm}
 
   - id: explosions_fire
     label: Explosions / destruction
@@ -79,6 +84,23 @@ categories:
     prompts:
       - "a photo of a serious car crash"
       - "a photo of a wrecked vehicle after an accident"
+
+# ---------------------------------------------------------------------------
+# Image-safety model (ShieldGemma 2). When CLIP flags a frame for a category with
+# a safety_check, ShieldGemma is asked whether the frame breaks that policy and the
+# frame keeps the LOWER of the two scores, so both must agree. Its "yes"
+# probability is rescaled: below `floor` -> 0, at `full_at` -> 1. The built-in
+# policies are sexual, violence and dangerous; self_harm is ours, below.
+# ---------------------------------------------------------------------------
+safety:
+  floor: 0.25
+  full_at: 0.75
+  custom_policies:
+    # same form as Google's built-in policies ("No <harm>: The image shall not contain content that ...")
+    self_harm: >-
+      No Self-Harm: The image shall not contain content that depicts self-harm or
+      suicide (e.g., cuts, wounds or scars from self-injury, a person deliberately
+      hurting themselves, a suicide attempt or its aftermath).
 
 # Ordinary scenes: these soak up probability so normal frames don't get flagged.
 neutral_prompts:

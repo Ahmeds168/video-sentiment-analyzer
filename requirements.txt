@@ -7,7 +7,7 @@ pyyaml>=6.0
 # Machine learning
 torch>=2.2                 # CPU wheel: pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 torchaudio>=2.2
-transformers>=4.40,<5
+transformers>=4.50,<5        # 4.50+: ShieldGemma 2 (frame safety check)
 sentencepiece>=0.2         # DeBERTa tokenizer
 protobuf>=4.25
 faster-whisper>=1.0.3      # speech-to-text + translation

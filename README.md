@@ -60,6 +60,21 @@ no audio track are checked visually too. Prompts, thresholds and the sampling
 rate live in `config/visual_content.yaml`; very long videos are sampled less
 often (at most 900 frames).
 
+### Second opinion from an image-safety model
+
+CLIP is quick but judges only by looks (a close-up of an arm with a pale drink once matched "self-harm
+cuts"). When CLIP flags a frame for **nudity, violence, gore, dead bodies or self-harm**, Google's
+**ShieldGemma 2** (`google/shieldgemma-2-4b-it`, Gemma licence: commercial use allowed) is asked whether
+the frame breaks the matching policy, and the frame keeps the lower of the two scores, so both must
+agree. It uses Google's built-in `sexual` and `violence` policies and our own `self_harm` policy
+(`config/visual_content.yaml`). It loads in 4-bit only when something was flagged, checks at most
+`VSA_SAFETY_MAX_FRAMES` frames (120), and is released before the second check of passages.
+
+ShieldGemma is gated: accept Google's terms once at huggingface.co/google/shieldgemma-2-4b-it, then add
+a Hugging Face read token as the `HF_TOKEN` secret (Colab or Kaggle). Without it, frames are judged by
+CLIP alone and the report notes why. Turn it off with `VSA_SAFETY_MODEL=off`. Speaker separation with
+pyannote now needs `VSA_HF_TOKEN` specifically, so adding `HF_TOKEN` doesn't change it.
+
 ## Abuse in Urdu, Roman Urdu, Punjabi and Hindi
 
 Whisper's English translation often softens or drops gaalis, so an editable

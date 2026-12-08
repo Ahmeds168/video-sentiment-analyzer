@@ -59,6 +59,9 @@ MODEL_LICENSES = {
                                                       "commercial": True, "url": ""},
     "openai/clip-vit-base-patch32": {"license": "MIT (model card describes research use; review before launch)",
                                      "commercial": True, "url": "https://huggingface.co/openai/clip-vit-base-patch32"},
+    "google/shieldgemma-2-4b-it": {"license": "Gemma Terms of Use (commercial use allowed; Gemma Prohibited Use Policy "
+                                   "applies; accept the terms on Hugging Face)", "commercial": True,
+                                   "url": "https://huggingface.co/google/shieldgemma-2-4b-it"},
     "Falconsai/nsfw_image_detection": {"license": "Apache-2.0", "commercial": True,
                                        "url": "https://huggingface.co/Falconsai/nsfw_image_detection"},
     "Qwen/Qwen2.5-7B-Instruct": {"license": "Apache-2.0", "commercial": True,
@@ -108,7 +111,8 @@ class Settings:
 
     # --- speaker separation -------------------------------------------------
     diarization: str = field(default_factory=lambda: _env("DIARIZATION", "auto"))   # auto | embedding | pyannote | off
-    hf_token: str | None = field(default_factory=lambda: os.getenv("VSA_HF_TOKEN") or os.getenv("HF_TOKEN") or None)
+    # pyannote only when VSA_HF_TOKEN is set; a plain HF_TOKEN just lets gated models (ShieldGemma) download
+    hf_token: str | None = field(default_factory=lambda: os.getenv("VSA_HF_TOKEN") or None)
     num_speakers: int = field(default_factory=lambda: int(_env("NUM_SPEAKERS", "0")))   # 0 = detect automatically
     max_speakers: int = field(default_factory=lambda: int(_env("MAX_SPEAKERS", "8")))
     diarization_threshold: float = field(default_factory=lambda: float(_env("DIARIZATION_THRESHOLD", "0.65")))
@@ -127,6 +131,10 @@ class Settings:
     visual_content_model: str = field(default_factory=lambda: _env("VISUAL_CONTENT_MODEL", "openai/clip-vit-base-patch32"))
     # second opinion for nudity: CLIP alone confuses skin, close-ups and blur with nudity ("off" to skip)
     nsfw_model: str = field(default_factory=lambda: _env("NSFW_MODEL", "Falconsai/nsfw_image_detection"))
+    # image-safety model that must also agree before a frame keeps a nudity, violence, gore or self-harm flag.
+    # Gated on Hugging Face: accept Google's terms once and set HF_TOKEN. "off" to skip.
+    safety_model: str = field(default_factory=lambda: _env("SAFETY_MODEL", "google/shieldgemma-2-4b-it"))
+    safety_max_frames: int = field(default_factory=lambda: int(_env("SAFETY_MAX_FRAMES", "120")))
     # second check of flagged passages by a language model (None = on with a GPU, off on CPU)
     enable_verify: bool | None = field(default_factory=lambda: _opt_flag("ENABLE_VERIFY"))
     verify_model: str = field(default_factory=lambda: _env("VERIFY_MODEL", "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"))
@@ -172,6 +180,7 @@ class Settings:
             "native_abuse": "Spectra abuse word list (Urdu/Punjabi/Hindi)" if self.enable_native_abuse else "off",
             "visual_content": self.visual_content_model if self.enable_visual_content else "off",
             "nudity_check": self.nsfw_model if self.enable_visual_content and self.nsfw_model != "off" else "off",
+            "frame_safety_check": self.safety_model if self.enable_visual_content and self.safety_model != "off" else "off",
             "flag_check": self.verify_model_id() if self.enable_verify else "off",
         }
 

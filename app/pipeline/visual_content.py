@@ -33,6 +33,94 @@ def verified_score(clip_score: float, check_prob: float, verify: dict) -> float:
     return round(min(clip_score, second), 4)
 
 
+# words that identify ShieldGemma's built-in policy keys, whatever their exact spelling in a release
+BUILTIN_POLICY_WORDS = {"sexual": "sex", "violence": "violen", "dangerous": "danger"}
+
+
+class SafetyChecker:
+    """ShieldGemma 2: asks, per frame and policy, whether the image breaks the policy.
+    Loaded only when CLIP has flagged frames, in 4-bit, and released straight after."""
+
+    def __init__(self, settings, device: str, cfg: dict):
+        self.name = settings.safety_model
+        self.device = device
+        self.custom = dict((cfg.get("safety") or {}).get("custom_policies") or {})
+        self._model = self._proc = None
+        self._keys: dict[str, str] = {}
+
+    def _load(self):
+        if self._model is not None:
+            return
+        import torch
+        import transformers as T
+
+        kwargs = {}
+        if self.device == "cuda":
+            try:   # Gemma overflows in float16 on older GPUs such as the T4: compute in float32
+                kwargs["quantization_config"] = T.BitsAndBytesConfig(
+                    load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float32)
+            except Exception:
+                kwargs["torch_dtype"] = torch.float32
+            kwargs["device_map"] = "cuda"
+        else:
+            kwargs["torch_dtype"] = torch.float32
+        self._proc = T.AutoProcessor.from_pretrained(self.name)
+        self._model = T.ShieldGemma2ForImageClassification.from_pretrained(self.name, **kwargs).eval()
+        builtin = list(getattr(self._proc, "policy_definitions", {}) or {})
+        for policy, word in BUILTIN_POLICY_WORDS.items():
+            key = next((k for k in builtin if word in k.lower()), None)
+            if key:
+                self._keys[policy] = key
+
+    def check(self, image, policies: list[str]) -> dict[str, float]:
+        """Probability that the image breaks each policy (0..1)."""
+        self._load()
+        import torch
+
+        keys = [self._keys.get(p, p) for p in policies]
+        inputs = self._proc(images=[image], policies=keys, custom_policies=self.custom,
+                            return_tensors="pt").to(self._model.device)
+        with torch.no_grad():
+            out = self._model(**inputs)
+        yes = out.probabilities[:, 0].float().tolist()       # column 0 = "Yes, it breaks the policy"
+        return {p: float(v) for p, v in zip(policies, yes)}
+
+    def close(self):
+        self._model = self._proc = None
+        try:
+            import gc
+            import torch
+            gc.collect()
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def apply_safety(frames: list[dict], images: dict[int, object], checks: dict[str, dict], checker,
+                 rule: dict, max_frames: int = 120) -> int:
+    """Second opinion on frames CLIP flagged for a category with a safety_check. Each such frame keeps
+    the lower of CLIP's score and the rescaled ShieldGemma probability. Returns frames checked.
+    images: frame index -> PIL image (only flagged frames are kept in memory)."""
+    flagged = [(i, max(frames[i]["scores"].get(c, 0.0) for c in checks)) for i in images
+               if any(frames[i]["scores"].get(c, 0.0) > 0 for c in checks)]
+    flagged = sorted(flagged, key=lambda x: -x[1])[:max_frames]
+    for i, _ in flagged:
+        scores = frames[i]["scores"]
+        cats = [c for c in checks if scores.get(c, 0.0) > 0]
+        policies = sorted({checks[c]["policy"] for c in cats})
+        probs = checker.check(images[i], policies)
+        for c in cats:
+            scores[c] = verified_score(scores[c], probs.get(checks[c]["policy"], 0.0), rule)
+    # frames over the limit that weren't checked keep no unconfirmed flag
+    checked = {i for i, _ in flagged}
+    for i in images:
+        if i not in checked:
+            for c in checks:
+                if frames[i]["scores"].get(c, 0.0) > 0:
+                    frames[i]["scores"][c] = 0.0
+    return len(flagged)
+
+
 def sample_times(duration: float, interval: float, max_frames: int) -> tuple[list[float], float]:
     if duration <= 0:
         return [], interval
@@ -52,6 +140,9 @@ class VisualContentAnalyzer:
         self._pipe = None
         self._nsfw = None
         self.verify = {c["id"]: c["verify"] for c in config["categories"] if c.get("verify")}
+        self.safety_checks = {c["id"]: c["safety_check"] for c in config["categories"] if c.get("safety_check")}
+        self.safety = None if getattr(settings, "safety_model", "off") == "off" or not self.safety_checks \
+            else SafetyChecker(settings, device, config)
         self.prompts = [p for c in config["categories"] for p in c["prompts"]] + list(config.get("neutral_prompts", []))
 
     @property
@@ -107,7 +198,7 @@ class VisualContentAnalyzer:
             return None
         times, step = sample_times(duration, float(self.cfg.get("interval_seconds", 2)),
                                    int(self.cfg.get("max_frames", 900)))
-        frames, thumbs = [], {}
+        frames, thumbs, flagged_images = [], {}, {}
         width, radius = int(self.cfg.get("thumbnail_px", 112)), float(self.cfg.get("blur_radius", 7))
         try:
             batch_t, batch_img = [], []
@@ -118,6 +209,8 @@ class VisualContentAnalyzer:
                 all_scores = [frame_category_scores(p, self.cfg) for p in self._classify(batch_img)]
                 self._verify(batch_img, all_scores)
                 for t, img, scores in zip(batch_t, batch_img, all_scores):
+                    if self.safety and any(scores.get(c, 0.0) > 0 for c in self.safety_checks):
+                        flagged_images[len(frames)] = img     # kept for the safety model's second look
                     frames.append({"t": t, "scores": scores})
                     if max(scores.values(), default=0.0) >= low:
                         thumbs[str(t)] = blurred_thumbnail(img, width, radius)
@@ -140,4 +233,19 @@ class VisualContentAnalyzer:
             cap.release()
         if not frames:
             return None
-        return {"interval": step, "model": self.s.visual_content_model, "frames": frames, "thumbs": thumbs}
+        out = {"interval": step, "model": self.s.visual_content_model, "frames": frames, "thumbs": thumbs}
+        if self.safety and flagged_images:
+            try:
+                n = apply_safety(frames, flagged_images, self.safety_checks, self.safety,
+                                 self.cfg.get("safety") or {}, int(getattr(self.s, "safety_max_frames", 120)))
+                out["safety"] = {"model": self.s.safety_model, "frames_checked": n}
+            except Exception as exc:   # gated model not accepted, no token, out of memory...: keep CLIP's scores
+                print(f"Frame safety check skipped: {exc}", flush=True)
+                out["safety"] = {"model": self.s.safety_model, "error": str(exc)[:300]}
+            finally:
+                self.safety.close()
+            # drop thumbnails of frames that are no longer flagged
+            for f in frames:
+                if max(f["scores"].values(), default=0.0) < low:
+                    thumbs.pop(str(f["t"]), None)
+        return out
