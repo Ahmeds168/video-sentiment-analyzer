@@ -334,6 +334,16 @@ Cell 2 has a **KEEP_MODELS_IN_DRIVE** switch (on by default). The first analysis
 downloading them again. Colab asks you to allow Drive access once per session. Untick it to download
 fresh each session instead; delete the folder in Drive to free the space.
 
+## Free GPUs on Kaggle
+
+`spectra_kaggle.ipynb` runs the same app on Kaggle's free GPUs (about 30 GPU hours a week, a visible
+quota instead of Colab's hidden limits). In Kaggle: *Create → New Notebook → File → Import Notebook*
+and upload `spectra_kaggle.ipynb`. Then, once: verify your phone number, add `GITHUB_TOKEN` (and the
+optional R2 / password secrets) under *Add-ons → Secrets* and tick them for the notebook, and set
+*Accelerator → GPU T4 x2* and *Internet → On*. Each time, run cells 1-3; cell 3 prints the app link.
+Models download again each session. Stop the session when you're done: idle time counts against the
+weekly quota.
+
 ## Always-on free hosting (Oracle Cloud)
 
 Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no
