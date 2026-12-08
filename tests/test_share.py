@@ -183,3 +183,17 @@ def test_transcript_report_keeps_names_only():
     assert out["meta"] == {"filename": "T", "speaker_profiles": {"S1": {"name": "Sahil"}}, "report_kind": "transcript"}
     assert out["overall"]["speakers"] == [{"id": "S1", "speaking_time": 5, "share": 1, "segments": 1}]
     assert out["segments"] == [{"id": 0, "start": 0, "end": 2, "text": "hi", "speaker": "S1", "categories": {}}]
+
+
+def test_analysis_only_share_has_no_transcript(client, r2, media):  # noqa: F811
+    job_id, job = _analyse(client, media)
+    r = client.post("/api/shares", json={"job_id": job_id, "kind": "analysis", "include_video": False})
+    assert r.status_code == 200, r.text
+    s = _wait(client, r.json()["token"])
+    assert s["status"] == "ready" and s["kind"] == "analysis"
+    assert s["risk_score"] == job["result"]["overall"]["risk_score"]
+    rep = json.loads(r2.objects[f"reports/{s['token']}.json"]["body"])
+    assert rep["meta"]["report_kind"] == "analysis"
+    assert rep["overall"]["risk_score"] == job["result"]["overall"]["risk_score"]
+    assert all(seg["text"] == "" and "original_text" not in seg for seg in rep["segments"])
+    assert len(rep["segments"]) == len(job["result"]["segments"])

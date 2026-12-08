@@ -50,7 +50,8 @@ def _time(t) -> str:
     return f"{t // 60:02d}:{t % 60:02d}"
 
 
-def build_pdf(report: dict, title: str | None = None, recipient: str | None = None, transcript_only: bool = False) -> bytes:
+def build_pdf(report: dict, title: str | None = None, recipient: str | None = None, transcript_only: bool = False,
+              analysis_only: bool = False) -> bytes:
     regular, bold = _fonts()
     ss = getSampleStyleSheet()
     P = lambda name, **kw: ParagraphStyle(name, parent=ss["Normal"], **{"fontName": regular, "textColor": INK, "alignment": TA_LEFT, **kw})
@@ -158,7 +159,8 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
         story.append(Paragraph("Emotion and tone", h2))
         story.append(Paragraph(_t(", ".join(f"{k} {round(v * 100)}%" for k, v in top)) + " (words, voice and face combined).", body))
 
-    _transcript(story, segs, o, name_of, h2, body, small, tags=True)
+    if not (analysis_only or meta.get("report_kind") == "analysis"):
+        _transcript(story, segs, o, name_of, h2, body, small, tags=True)
     return _build(story, title, recipient, regular)
 
 

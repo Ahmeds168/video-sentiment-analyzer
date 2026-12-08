@@ -128,8 +128,9 @@
         <p id="summary"></p>
         <div id="flags" class="chips"></div>
         <div class="actions">
-          <button id="pdf" class="btn">Download PDF summary</button>
-          <button id="pdf-tx" class="btn" title="Transcript only, no scores: for Transcript and Free try orders">Download transcript PDF</button>
+          <button id="pdf" class="btn" title="Transcript + Analysis orders">PDF: full report</button>
+          <button id="pdf-tx" class="btn" title="Transcript and Free try orders: no scores">PDF: transcript</button>
+          <button id="pdf-an" class="btn" title="Analysis orders: scores and flagged moments, no full transcript">PDF: analysis</button>
           <button id="dl" class="btn">Download JSON report</button>
           <button id="share-btn" class="btn primary">Share with customer</button>
           <button id="again" class="btn ghost">Analyze another</button>
@@ -219,8 +220,9 @@
     </div>
     <label>What the customer gets
       <select id="sh-kind">
-        <option value="full">Full report: transcript, scores and flags</option>
+        <option value="full">Transcript + Analysis: everything</option>
         <option value="transcript">Transcript only: no scores (Transcript and Free try orders)</option>
+        <option value="analysis">Analysis only: scores and flagged moments, no full transcript</option>
       </select>
     </label>
     <label class="check"><input id="sh-video" type="checkbox" checked> Include the video</label>

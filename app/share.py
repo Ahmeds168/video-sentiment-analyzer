@@ -50,6 +50,16 @@ TRANSCRIPT_META = {"filename", "duration", "language", "language_probability", "
 TRANSCRIPT_SEGMENT = ("id", "start", "end", "text", "original_text", "speaker")
 
 
+def analysis_report(report: dict, title: str | None = None) -> dict:
+    """An "Analysis" order: scores, flags and the flagged moments (quoted with their timestamps), but not
+    the full transcript. Segments keep only timing and scores for the sentiment timeline."""
+    out = customer_report(report, title)
+    out["meta"]["report_kind"] = "analysis"
+    out["segments"] = [{k: s[k] for k in ("id", "start", "end", "speaker", "valence", "sentiment", "categories") if k in s}
+                       | {"text": ""} for s in out["segments"]]
+    return out
+
+
 def transcript_report(report: dict, title: str | None = None) -> dict:
     meta = {k: v for k, v in (report.get("meta") or {}).items() if k in TRANSCRIPT_META}
     names = {sid: {"name": p["name"]} for sid, p in ((report.get("meta") or {}).get("speaker_profiles") or {}).items()
@@ -135,6 +145,7 @@ class ShareStore:
     def create(self, report: dict, media_path: Path | None, minutes: int, include_video: bool,
                allow_download: bool, title: str | None, job_id: str | None,
                recipient: str | None = None, kind: str = "full") -> dict:
+        kind = kind if kind in ("full", "transcript", "analysis") else "full"
         if not self.enabled:
             raise RuntimeError("Sharing is not set up: missing " + ", ".join(self.missing()))
         minutes = int(minutes)
@@ -148,12 +159,13 @@ class ShareStore:
         title = (title or (report.get("meta") or {}).get("filename") or "Analysis report").strip()[:120]
         recipient = " ".join((recipient or "").split())[:80] or None
         transcript = kind == "transcript"
-        record = {"token": token, "title": title, "recipient": recipient, "kind": "transcript" if transcript else "full",
+        record = {"token": token, "title": title, "recipient": recipient, "kind": kind,
                   "created_at": now, "expires_at": now + minutes * 60,
                   "has_video": bool(include_video), "allow_download": bool(allow_download), "job_id": job_id,
                   "risk_score": None if transcript else (report.get("overall") or {}).get("risk_score"),
                   "risk_level": None if transcript else (report.get("overall") or {}).get("risk_level")}
-        body = transcript_report(report, title) if transcript else customer_report(report, title)
+        body = (transcript_report(report, title) if transcript else
+                analysis_report(report, title) if kind == "analysis" else customer_report(report, title))
         with self._lock:
             self._pending[token] = {**record, "status": "uploading", "stage": "Preparing"}
         self._pool.submit(self._upload, token, record, body, Path(media_path) if include_video else None)

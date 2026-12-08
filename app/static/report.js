@@ -24,6 +24,7 @@ function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime 
 
 // A "Transcript" order: show the searchable transcript and hide every score, chart and flag.
 const isTranscript = (r) => r?.meta?.report_kind === "transcript";
+const isAnalysis = (r) => r?.meta?.report_kind === "analysis";       // scores only: no full transcript
 function hideSection(el, hide) {         // the element plus the heading and notes just above it
   if (!el) return;
   el.hidden = hide;
@@ -38,6 +39,8 @@ function render(r, keep = false) {
   document.body.classList.toggle("tx-only", TX);
   if ($(".risk-card")) $(".risk-card").hidden = TX;
   hideSection($("#groups"), TX); hideSection(document.querySelector(".grid.charts"), TX);
+  const AN = isAnalysis(r);
+  [".tr-head", ".tr-search", "#transcript"].forEach((s) => { if ($(s)) $(s).hidden = AN; });
   if (!keep) window.scrollTo({ top: 0 });
   const o = r.overall, m = r.meta;
   const player = $("#player");
@@ -144,7 +147,7 @@ function renderCharts(r) {
   charts.push(new Chart($("#c-timeline"), {
     type: "line",
     data: { labels: segs.map((s) => fmt(s.start)), datasets: [{ label: "Sentiment (−1 to +1)", data: segs.map((s) => s.valence), borderColor: accent, backgroundColor: accent + "22", fill: true, tension: 0.3, pointRadius: 2 }] },
-    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (ctx) => segs[ctx.dataIndex].text.slice(0, 90) } } },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (ctx) => (segs[ctx.dataIndex].text || "").slice(0, 90) } } },
       scales: { y: { min: -1, max: 1, grid: { color: grid } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } },
       onClick: (_, els) => els.length && seek(segs[els[0].index].start) },
   }));

@@ -119,3 +119,5 @@ def test_pdf_summary(client, media):  # noqa: F811
     tx = client.post("/api/report/pdf", json={"report": j["result"], "title": "Interview", "transcript_only": True})
     assert tx.status_code == 200 and tx.content[:5] == b"%PDF-"
     assert len(tx.content) < len(r.content)                 # no score tables, flags or key moments
+    an = client.post("/api/report/pdf", json={"report": j["result"], "title": "Interview", "analysis_only": True})
+    assert an.status_code == 200 and an.content[:5] == b"%PDF-"
