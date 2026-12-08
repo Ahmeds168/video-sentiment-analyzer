@@ -44,6 +44,29 @@ def customer_report(report: dict, title: str | None = None) -> dict:
             "segments": [{k: v for k, v in s.items() if k in SEGMENT_KEEP} for s in report.get("segments") or []]}
 
 
+# A "Transcript" order gets the searchable transcript and nothing else: no scores, emotions or flags
+# leave this server, so they can't be read from the link or its JSON either.
+TRANSCRIPT_META = {"filename", "duration", "language", "language_probability", "language_source", "translated"}
+TRANSCRIPT_SEGMENT = ("id", "start", "end", "text", "original_text", "speaker")
+
+
+def transcript_report(report: dict, title: str | None = None) -> dict:
+    meta = {k: v for k, v in (report.get("meta") or {}).items() if k in TRANSCRIPT_META}
+    names = {sid: {"name": p["name"]} for sid, p in ((report.get("meta") or {}).get("speaker_profiles") or {}).items()
+             if isinstance(p, dict) and p.get("name")}
+    if names:
+        meta["speaker_profiles"] = names
+    if title:
+        meta["filename"] = title
+    meta["report_kind"] = "transcript"
+    speakers = [{k: sp[k] for k in ("id", "speaking_time", "share", "segments") if k in sp}
+                for sp in ((report.get("overall") or {}).get("speakers") or [])]
+    return {"meta": meta,
+            "overall": {"speakers": speakers, "categories": [], "flags": [], "emotions": {}},
+            "segments": [{**{k: s[k] for k in TRANSCRIPT_SEGMENT if k in s}, "categories": {}}
+                         for s in report.get("segments") or []]}
+
+
 def _probe(path: Path) -> dict:
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name",
                           "-of", "json", str(path)], capture_output=True, text=True, timeout=120)
@@ -111,7 +134,7 @@ class ShareStore:
     # ---------------------------------------------------------------- actions
     def create(self, report: dict, media_path: Path | None, minutes: int, include_video: bool,
                allow_download: bool, title: str | None, job_id: str | None,
-               recipient: str | None = None) -> dict:
+               recipient: str | None = None, kind: str = "full") -> dict:
         if not self.enabled:
             raise RuntimeError("Sharing is not set up: missing " + ", ".join(self.missing()))
         minutes = int(minutes)
@@ -124,12 +147,13 @@ class ShareStore:
         now = int(time.time())
         title = (title or (report.get("meta") or {}).get("filename") or "Analysis report").strip()[:120]
         recipient = " ".join((recipient or "").split())[:80] or None
-        record = {"token": token, "title": title, "recipient": recipient,
+        transcript = kind == "transcript"
+        record = {"token": token, "title": title, "recipient": recipient, "kind": "transcript" if transcript else "full",
                   "created_at": now, "expires_at": now + minutes * 60,
                   "has_video": bool(include_video), "allow_download": bool(allow_download), "job_id": job_id,
-                  "risk_score": (report.get("overall") or {}).get("risk_score"),
-                  "risk_level": (report.get("overall") or {}).get("risk_level")}
-        body = customer_report(report, title)
+                  "risk_score": None if transcript else (report.get("overall") or {}).get("risk_score"),
+                  "risk_level": None if transcript else (report.get("overall") or {}).get("risk_level")}
+        body = transcript_report(report, title) if transcript else customer_report(report, title)
         with self._lock:
             self._pending[token] = {**record, "status": "uploading", "stage": "Preparing"}
         self._pool.submit(self._upload, token, record, body, Path(media_path) if include_video else None)
@@ -253,6 +277,7 @@ class ShareStore:
                 "created_at": rec["created_at"], "expires_at": rec["expires_at"], "status": status,
                 "stage": rec.get("stage"), "error": rec.get("error"), "has_video": rec.get("has_video", False),
                 "allow_download": rec.get("allow_download", False), "job_id": rec.get("job_id"),
+                "kind": rec.get("kind", "full"),
                 "risk_score": rec.get("risk_score"), "risk_level": rec.get("risk_level")}
 
 

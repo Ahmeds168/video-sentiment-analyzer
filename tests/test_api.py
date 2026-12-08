@@ -116,3 +116,6 @@ def test_pdf_summary(client, media):  # noqa: F811
     assert r.content[:5] == b"%PDF-" and len(r.content) > 3000
     assert 'filename="ABC News  Interview.pdf"' in r.headers["content-disposition"]
     assert client.post("/api/report/pdf", json={"report": {"x": 1}}).status_code == 400
+    tx = client.post("/api/report/pdf", json={"report": j["result"], "title": "Interview", "transcript_only": True})
+    assert tx.status_code == 200 and tx.content[:5] == b"%PDF-"
+    assert len(tx.content) < len(r.content)                 # no score tables, flags or key moments

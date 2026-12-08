@@ -6,6 +6,7 @@ import json
 import secrets
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -35,6 +36,7 @@ class ShareIn(BaseModel):
     allow_download: bool = False
     title: str | None = Field(None, max_length=120)
     recipient: str | None = Field(None, max_length=80)     # shown as "Prepared for …" in the shared view
+    kind: Literal["full", "transcript"] = "full"            # "transcript": the searchable transcript only, no scores
 
 
 class CodeIn(BaseModel):
@@ -52,6 +54,7 @@ class PdfIn(BaseModel):
     report: dict
     title: str | None = Field(None, max_length=160)
     recipient: str | None = Field(None, max_length=80)
+    transcript_only: bool = False
 
 
 class ExtendIn(BaseModel):
@@ -248,7 +251,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
             raise HTTPException(400, "That isn't a Spectra report")
         try:
             return shares.create(report, media, body.expires_in_minutes, body.include_video,
-                                 body.allow_download, body.title, body.job_id, body.recipient)
+                                 body.allow_download, body.title, body.job_id, body.recipient, body.kind)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
@@ -358,7 +361,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         if not isinstance(body.report.get("overall"), dict):
             raise HTTPException(400, "That isn't a Spectra report")
         try:
-            pdf = build_pdf(body.report, body.title, body.recipient)
+            pdf = build_pdf(body.report, body.title, body.recipient, transcript_only=body.transcript_only)
         except Exception as exc:
             raise HTTPException(400, f"Could not make the PDF: {exc}")
         name = "".join(ch for ch in (body.title or "spectra-report") if ch.isalnum() or ch in " -_")[:80].strip() or "spectra-report"

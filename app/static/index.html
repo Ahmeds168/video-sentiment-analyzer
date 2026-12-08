@@ -129,6 +129,7 @@
         <div id="flags" class="chips"></div>
         <div class="actions">
           <button id="pdf" class="btn">Download PDF summary</button>
+          <button id="pdf-tx" class="btn" title="Transcript only, no scores: for Transcript and Free try orders">Download transcript PDF</button>
           <button id="dl" class="btn">Download JSON report</button>
           <button id="share-btn" class="btn primary">Share with customer</button>
           <button id="again" class="btn ghost">Analyze another</button>
@@ -216,6 +217,12 @@
         <span class="muted small">Shorter is safer: a forwarded or leaked link stops working sooner. You can extend it later.</span>
       </label>
     </div>
+    <label>What the customer gets
+      <select id="sh-kind">
+        <option value="full">Full report: transcript, scores and flags</option>
+        <option value="transcript">Transcript only: no scores (Transcript and Free try orders)</option>
+      </select>
+    </label>
     <label class="check"><input id="sh-video" type="checkbox" checked> Include the video</label>
     <label class="check"><input id="sh-dl" type="checkbox"> Let the customer download the report (JSON)</label>
     <button id="sh-create" class="btn primary" type="submit">Create link</button>

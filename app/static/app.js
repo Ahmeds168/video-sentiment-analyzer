@@ -221,7 +221,8 @@ $("#share-form").addEventListener("submit", async (e) => {
   const minutes = Math.round(+$("#sh-n").value * +$("#sh-unit").value);
   if (!(minutes >= 5)) return;
   const body = { expires_in_minutes: minutes, include_video: $("#sh-video").checked, allow_download: $("#sh-dl").checked,
-                 title: $("#sh-title").value.trim() || null, recipient: $("#sh-recipient").value.trim() || null };
+                 title: $("#sh-title").value.trim() || null, recipient: $("#sh-recipient").value.trim() || null,
+                 kind: $("#sh-kind").value };
   if (currentJob && !fromFile) body.job_id = currentJob; else body.report = report;
   $("#sh-create").disabled = true;
   try {
@@ -261,7 +262,7 @@ async function loadShares(highlight) {
       const state = s.status === "ready" ? `Works until ${fmtDate(s.expires_at)}` : s.status === "expired" ? `Expired ${fmtDate(s.expires_at)}`
         : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
       return `<div class="sh-item ${s.status}${s.token === highlight ? " new" : ""}" data-token="${esc(s.token)}">
-        <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.recipient ? ` · for ${esc(s.recipient)}` : ""}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
+        <div><b>${esc(s.title || "Report")}</b> <span class="muted small">· ${state}${s.recipient ? ` · for ${esc(s.recipient)}` : ""}${s.kind === "transcript" ? " · transcript only" : ""}${s.has_video ? " · with video" : " · no video"}${s.allow_download ? " · download on" : ""}</span></div>
         ${s.status === "ready" || s.status === "expired" ? `<div class="muted small">${s.accepted_at
           ? `Customer agreed to the terms ${fmtDate(s.accepted_at)} · opened ${s.views || 0}×${s.last_viewed_at ? `, last ${fmtDate(s.last_viewed_at)}` : ""}`
           : "Not opened yet"}</div>` : ""}
@@ -378,17 +379,19 @@ async function copyText(text, btn) {
 }
 
 /* -------------------------------------------------------------- PDF summary */
-$("#pdf").addEventListener("click", async (e) => {
+const makePdf = (transcriptOnly) => async (e) => {
   if (!report) return;
   const btn = e.target; btn.disabled = true; const label = btn.textContent; btn.textContent = "Making PDF…";
   try {
     const contact = await customerContact();
     const title = niceTitle(report.meta.filename);
     const r = await fetch("/api/report/pdf", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ report, title, recipient: contact?.name || contact?.client || null }) });
+      body: JSON.stringify({ report, title, recipient: contact?.name || contact?.client || null, transcript_only: transcriptOnly }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob());
-    a.download = title.replace(/[^\w\- ]+/g, "").trim().slice(0, 80) + ".pdf"; a.click();
+    a.download = title.replace(/[^\w\- ]+/g, "").trim().slice(0, 80) + (transcriptOnly ? " - transcript" : "") + ".pdf"; a.click();
   } catch (err) { alert("Couldn't make the PDF: " + err.message); }
   finally { btn.disabled = false; btn.textContent = label; }
-});
+};
+$("#pdf").addEventListener("click", makePdf(false));
+$("#pdf-tx").addEventListener("click", makePdf(true));

@@ -22,8 +22,22 @@ const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span 
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
 
+// A "Transcript" order: show the searchable transcript and hide every score, chart and flag.
+const isTranscript = (r) => r?.meta?.report_kind === "transcript";
+function hideSection(el, hide) {         // the element plus the heading and notes just above it
+  if (!el) return;
+  el.hidden = hide;
+  for (let p = el.previousElementSibling; p && !p.matches(".grid, #speakers-wrap, .tr-head"); p = p.previousElementSibling) {
+    p.hidden = hide; if (p.tagName === "H2") break;
+  }
+}
+
 function render(r, keep = false) {
   report = r; show("#results");
+  const TX = isTranscript(r);
+  document.body.classList.toggle("tx-only", TX);
+  if ($(".risk-card")) $(".risk-card").hidden = TX;
+  hideSection($("#groups"), TX); hideSection(document.querySelector(".grid.charts"), TX);
   if (!keep) window.scrollTo({ top: 0 });
   const o = r.overall, m = r.meta;
   const player = $("#player");
@@ -60,8 +74,8 @@ function render(r, keep = false) {
   renderContext(r);
   renderGroups(o.categories || []);
   charts.forEach((c) => c.destroy()); charts = [];
-  if (window.Chart && r.segments.length) renderCharts(r);
-  renderDelivery(o);
+  if (!TX && window.Chart && r.segments.length) renderCharts(r);
+  if (!TX) renderDelivery(o);
   renderTranscript(r.segments);
 }
 
@@ -262,13 +276,14 @@ if ($("#tr-q")) {
 /* ------------------------------------------------------------- speakers */
 function renderSpeakers(speakers) {
   const multi = speakers.length > 1;
-  $("#speakers-wrap").hidden = !multi;
+  const TX = isTranscript(report);
+  $("#speakers-wrap").hidden = !multi || TX;
   $("#spk-filter").innerHTML = multi ? [`<span class="chip ${spkFilter ? "" : "on"}" data-f="">All</span>`]
     .concat(speakers.map((sp) => `<span class="chip ${spkFilter === sp.id ? "on" : ""}" data-f="${esc(sp.id)}" style="--spk:${spkColor(sp.id)}"><span class="dot"></span> ${esc(spkName(sp.id))}</span>`)).join("") : "";
   $("#spk-filter").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
     spkFilter = c.dataset.f || null; renderSpeakers(speakers); renderTranscript(report.segments);
   }));
-  if (!multi) return;
+  if (!multi || TX) return;
   $("#speakers").innerHTML = speakers.map((sp) => {
     const sh = sp.sentiment?.time_share || {};
     const cats = (sp.top_categories || []).filter((c) => c.peak >= 0.2).slice(0, 4);

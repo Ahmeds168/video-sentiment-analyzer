@@ -50,7 +50,7 @@ def _time(t) -> str:
     return f"{t // 60:02d}:{t % 60:02d}"
 
 
-def build_pdf(report: dict, title: str | None = None, recipient: str | None = None) -> bytes:
+def build_pdf(report: dict, title: str | None = None, recipient: str | None = None, transcript_only: bool = False) -> bytes:
     regular, bold = _fonts()
     ss = getSampleStyleSheet()
     P = lambda name, **kw: ParagraphStyle(name, parent=ss["Normal"], **{"fontName": regular, "textColor": INK, "alignment": TA_LEFT, **kw})
@@ -66,7 +66,8 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
     role_of = lambda sid: ROLES.get((profiles.get(sid) or {}).get("role") or "", "")
     segs = report.get("segments") or []
     title = title or meta.get("filename") or "Analysis report"
-    story = [Paragraph("SPECTRA · ANALYSIS REPORT", small), Spacer(1, 3), Paragraph(_t(title), h1)]
+    transcript_only = transcript_only or meta.get("report_kind") == "transcript"
+    story = [Paragraph("SPECTRA · TRANSCRIPT" if transcript_only else "SPECTRA · ANALYSIS REPORT", small), Spacer(1, 3), Paragraph(_t(title), h1)]
     bits = [f"Length {_time(meta.get('duration'))}" if meta.get("duration") else None,
             f"Language: {meta.get('language')}" + (" (translated to English)" if meta.get("translated") else "") if meta.get("language") else None,
             f"Speakers: {len(o.get('speakers') or [])}" if o.get("speakers") else None,
@@ -75,6 +76,9 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
     story.append(Paragraph(_t(" · ".join(b for b in bits if b)), small))
     if recipient:
         story.append(Paragraph(f"Prepared for <b>{_t(recipient)}</b>. Confidential: not to be copied or shared without permission.", small))
+    if transcript_only:
+        _transcript(story, segs, o, name_of, h2, body, small, tags=False)
+        return _build(story, title, recipient, regular, transcript_only=True)
 
     # risk + summary
     level = o.get("risk_level") or "none"
@@ -154,22 +158,31 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
         story.append(Paragraph("Emotion and tone", h2))
         story.append(Paragraph(_t(", ".join(f"{k} {round(v * 100)}%" for k, v in top)) + " (words, voice and face combined).", body))
 
-    # transcript
-    if segs:
-        story.append(Paragraph("Transcript (English)", h2))
-        labels = {c["id"]: c["label"] for c in (o.get("categories") or []) if c.get("group") not in ("prosocial", "context")}
-        for s in segs:
-            tags = sorted(((labels[k], v) for k, v in (s.get("categories") or {}).items() if k in labels and v >= 0.55),
-                          key=lambda kv: -kv[1])[:3]
-            tag = f" <font color='#d4313d' size=7.5>[{_t(', '.join(l for l, _ in tags))}]</font>" if tags else ""
-            who = f"<b>{_t(name_of(s.get('speaker')))}</b> " if s.get("speaker") and len(spk) > 1 else ""
-            story.append(Paragraph(f"<font color='#6a6a73'>{_time(s.get('start'))}</font>  {who}{_t(s.get('text'))}{tag}", body))
-        if any(s.get("original_text") for s in segs):
-            story.append(Spacer(1, 4))
-            story.append(Paragraph("The original-language text is in the online report.", small))
+    _transcript(story, segs, o, name_of, h2, body, small, tags=True)
+    return _build(story, title, recipient, regular)
 
-    foot = (f"Spectra · {'Confidential, prepared for ' + recipient if recipient else 'Confidential'}"
-            " · Machine-learning estimates for human review, not verdicts")
+
+def _transcript(story, segs, o, name_of, h2, body, small, tags: bool) -> None:
+    if not segs:
+        return
+    spk = o.get("speakers") or []
+    story.append(Paragraph("Transcript (English)", h2))
+    labels = {c["id"]: c["label"] for c in (o.get("categories") or []) if c.get("group") not in ("prosocial", "context")}
+    for s in segs:
+        found = sorted(((labels[k], v) for k, v in (s.get("categories") or {}).items() if k in labels and v >= 0.55),
+                       key=lambda kv: -kv[1])[:3] if tags else []
+        tag = f" <font color='#d4313d' size=7.5>[{_t(', '.join(l for l, _ in found))}]</font>" if found else ""
+        who = f"<b>{_t(name_of(s.get('speaker')))}</b> " if s.get("speaker") and len(spk) > 1 else ""
+        story.append(Paragraph(f"<font color='#6a6a73'>{_time(s.get('start'))}</font>  {who}{_t(s.get('text'))}{tag}", body))
+    if any(s.get("original_text") for s in segs):
+        story.append(Spacer(1, 4))
+        story.append(Paragraph("The original-language text, and search across the whole recording, are in the online report.", small))
+
+
+def _build(story, title, recipient, regular, transcript_only: bool = False) -> bytes:
+    note = ("Machine transcript and translation, checked by a person" if transcript_only
+            else "Machine-learning estimates for human review, not verdicts")
+    foot = f"Spectra · {'Confidential, prepared for ' + recipient if recipient else 'Confidential'} · {note}"
 
     def on_page(canvas, doc):
         canvas.saveState()

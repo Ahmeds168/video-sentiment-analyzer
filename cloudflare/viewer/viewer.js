@@ -33,6 +33,11 @@ async function load() {
 
     render(r);
     protect(info);
+    if (r.meta?.report_kind === "transcript") {
+      document.querySelectorAll("footer p").forEach((p) => {
+        if (p.textContent.startsWith("Scores are")) p.textContent = "Machine transcript and translation, checked by a person. Check any quote that matters against the recording.";
+      });
+    }
 
     // close the view when the link runs out while the page is open
     const ms = until - Date.now();

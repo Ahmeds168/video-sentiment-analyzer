@@ -156,3 +156,30 @@ def test_upload_site_uses_spectra_styles():
     root = Path(__file__).resolve().parents[1]
     assert (root / "portal" / "style.css").read_text() == (root / "app" / "static" / "style.css").read_text(), \
         "portal/style.css is out of date: copy app/static/style.css over it"
+
+
+def test_transcript_only_share_has_no_scores(client, r2, media):  # noqa: F811
+    job_id, job = _analyse(client, media)
+    r = client.post("/api/shares", json={"job_id": job_id, "kind": "transcript", "include_video": False})
+    assert r.status_code == 200, r.text
+    s = _wait(client, r.json()["token"])
+    assert s["status"] == "ready" and s["kind"] == "transcript" and s["risk_score"] is None
+    rep = json.loads(r2.objects[f"reports/{s['token']}.json"]["body"])
+    assert rep["meta"]["report_kind"] == "transcript"
+    assert rep["overall"]["categories"] == [] and rep["overall"]["flags"] == [] and "risk_score" not in rep["overall"]
+    allowed = {"id", "start", "end", "text", "original_text", "speaker", "categories"}
+    assert all(set(seg) <= allowed and seg["categories"] == {} for seg in rep["segments"])
+    assert [seg["text"] for seg in rep["segments"]] == [seg["text"] for seg in job["result"]["segments"]]
+    assert "modalities" not in rep["meta"]
+    assert client.post("/api/shares", json={"job_id": job_id, "kind": "scores"}).status_code == 422
+
+
+def test_transcript_report_keeps_names_only():
+    from app.share import transcript_report
+    rep = {"meta": {"filename": "a.mp4", "speaker_profiles": {"S1": {"name": "Sahil", "role": "politician"}, "S2": {"role": "anchor"}}},
+           "overall": {"risk_score": 80, "speakers": [{"id": "S1", "share": 1, "risk_score": 80, "speaking_time": 5, "segments": 1}]},
+           "segments": [{"id": 0, "start": 0, "end": 2, "text": "hi", "speaker": "S1", "categories": {"threat": 0.9}, "valence": -1}]}
+    out = transcript_report(rep, "T")
+    assert out["meta"] == {"filename": "T", "speaker_profiles": {"S1": {"name": "Sahil"}}, "report_kind": "transcript"}
+    assert out["overall"]["speakers"] == [{"id": "S1", "speaking_time": 5, "share": 1, "segments": 1}]
+    assert out["segments"] == [{"id": 0, "start": 0, "end": 2, "text": "hi", "speaker": "S1", "categories": {}}]
