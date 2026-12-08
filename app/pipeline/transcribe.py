@@ -143,6 +143,93 @@ class Transcriber:
               f"({duration / max(took, 0.1):.1f}x real time)", flush=True)
         return [s for s in segs if s.text], info
 
+    # Whisper skips stretches it can't fit to the chosen language - typically Urdu sentences in a
+    # mostly-English clip (or the reverse) - and short isolated names. After the main pass we look for
+    # speech the voice detector heard but no transcribed word covers, and decode just those stretches
+    # on their own, letting Whisper detect their language.
+    GAP_MIN = 1.0          # seconds of uncovered speech worth a second look
+    GAP_PAD = 0.25
+    HALLUCINATIONS = {"thank you.", "thanks for watching!", "thank you for watching.", "you", ".", "bye.",
+                      "subscribe to my channel.", "شکریہ", "شکریہ۔"}
+
+    def _decode(self, chunk, task: str, language: str | None):
+        segments, info = self.model.transcribe(
+            chunk, task=task, language=language, beam_size=self.beam_size,
+            vad_filter=False, condition_on_previous_text=False, word_timestamps=True)
+        out = []
+        for s in segments:
+            text = s.text.strip()
+            if (not text or text.lower() in self.HALLUCINATIONS
+                    or getattr(s, "no_speech_prob", 0) > 0.6 or getattr(s, "avg_logprob", 0) < -1.0):
+                continue
+            out.append((float(s.start), float(s.end), text, [Word(float(w.start), float(w.end), w.word) for w in (s.words or [])]))
+        return out, info
+
+    @staticmethod
+    def uncovered(speech: list[tuple[float, float]], covered: list[tuple[float, float]],
+                  min_len: float = 1.0, tol: float = 0.2) -> list[tuple[float, float]]:
+        """Parts of the speech regions that no covered interval touches, at least min_len long."""
+        cov = sorted((a - tol, b + tol) for a, b in covered)
+        gaps = []
+        for s, e in speech:
+            cur = s
+            for a, b in cov:
+                if b <= cur or a >= e:
+                    continue
+                if a > cur:
+                    gaps.append((cur, a))
+                cur = max(cur, b)
+                if cur >= e:
+                    break
+            if cur < e:
+                gaps.append((cur, e))
+        merged = []
+        for a, b in gaps:
+            if merged and a - merged[-1][1] < 0.5:
+                merged[-1] = (merged[-1][0], b)
+            else:
+                merged.append((a, b))
+        return [(a, b) for a, b in merged if b - a >= min_len]
+
+    def _fill_gaps(self, audio, analysis: list[Segment], original: list[Segment] | None,
+                   language: str, translate: bool) -> int:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        sr = 16000
+        speech = [(t["start"] / sr, t["end"] / sr) for t in get_speech_timestamps(audio, VadOptions())]
+        covered = [(w.start, w.end) for s in analysis for w in s.words] or [(s.start, s.end) for s in analysis]
+        gaps = self.uncovered(speech, covered, self.GAP_MIN)
+        dur = len(audio) / sr
+        added = 0
+        for a, b in gaps:
+            a, b = max(0.0, a - self.GAP_PAD), min(dur, b + self.GAP_PAD)
+            chunk = audio[int(a * sr):int(b * sr)]
+            heard, info = self._decode(chunk, "transcribe", None)
+            if not heard:
+                continue
+            lang = info.language
+            orig_text = " ".join(t for _, _, t, _ in heard)
+            if translate and lang != "en":
+                english, _ = self._decode(chunk, "translate", lang)
+                if not english:
+                    continue
+            else:
+                english = heard
+            words = [Word(w.start + a, w.end + a, w.text) for _, _, _, ws in english for w in ws]
+            seg = Segment(0, a + english[0][0], a + english[-1][1], " ".join(t for _, _, t, _ in english),
+                          original_text=orig_text if english is not heard else None, words=words)
+            analysis.append(seg)
+            if original is not None:
+                original.append(Segment(0, a + heard[0][0], a + heard[-1][1], orig_text))
+            added += 1
+            print(f"Gap fill {a:.1f}-{b:.1f}s ({lang}): {seg.text[:80]}", flush=True)
+        if added:
+            for lst in (analysis, original or []):
+                lst.sort(key=lambda s: s.start)
+                for i, s in enumerate(lst):
+                    s.id = i
+        return added
+
     def transcribe(self, wav_path: str, translate: bool = True, progress=None, language: str | None = None) -> dict:
         """progress(fraction, stage) is called while decoding, if given.
         language: Whisper code ('ur', 'hi', ...) to skip auto-detection - Pakistani Urdu is often
@@ -169,9 +256,15 @@ class Transcriber:
             translated = True
             if not analysis:  # translation failed -> fall back to original text
                 analysis, translated = original, False
+        try:
+            filled = self._fill_gaps(audio, analysis, original if translated else None, language, translate)
+        except Exception as exc:  # gap-filling is a bonus; never fail a job over it
+            print(f"Gap fill skipped: {exc}", flush=True)
+            filled = 0
         return {
             "language": language,
             "language_probability": round(float(info.language_probability), 3),
+            "gaps_filled": filled,
             "language_source": "chosen" if chosen else "detected",
             "whisper_model": self.model_size,
             "translated": translated,

@@ -212,25 +212,35 @@ function mark(text, q) {
   while ((j = low.indexOf(q, i)) !== -1) { out += esc(raw.slice(i, j)) + `<mark>${esc(raw.slice(j, j + q.length))}</mark>`; i = j + q.length; }
   return out + esc(raw.slice(i));
 }
+// Names are spelled many ways in English (Sahil, Saahil, Sahel). When nothing matches exactly, compare
+// Latin words by their consonants so close spellings still turn up.
+const skel = (w) => norm(w).replace(/[^a-z]/g, "").replace(/(?!^)[aeiouy]/g, "").replace(/(.)\1+/g, "$1");
+const fuzzyOk = (q) => /^[a-z]{3,}$/.test(q) && skel(q).length >= 2;
+const fuzzyHit = (text, q) => String(text || "").split(/\s+/).some((w) => skel(w) === skel(q));
+function markFuzzy(text, q) {
+  return String(text || "").split(/(\s+)/).map((w) => (/\S/.test(w) && skel(w) === skel(q) ? `<mark>${esc(w)}</mark>` : esc(w))).join("");
+}
 function applyTranscriptFilter() {
   if (!report) return;
   const q = norm(trQuery.trim()), segs = report.segments || [];
   const els = [...document.querySelectorAll("#transcript .seg")];
   let hits = 0;
+  const exact = (s) => [s.text, s.original_text, spkName(s.speaker)].some((t) => norm(t).includes(q));
+  const fuzzy = q && fuzzyOk(q) && !segs.some((s, i) => exact(s) && (!spkFilter || els[i]?.dataset.spk === spkFilter));
   els.forEach((el, i) => {
     const s = segs[i] || {};
     const spkOk = !spkFilter || el.dataset.spk === spkFilter;
-    const match = !q || [s.text, s.original_text, spkName(s.speaker)].some((t) => norm(t).includes(q));
+    const match = !q || (fuzzy ? [s.text, spkName(s.speaker)].some((t) => fuzzyHit(t, q)) : exact(s));
     el.hidden = !(spkOk && match);
     el.classList.remove("hit");
     const tx = el.querySelector(".tx"), orig = el.querySelector(".orig");
-    if (tx) tx.innerHTML = mark(s.text, q);
-    if (orig) orig.innerHTML = mark(s.original_text, q);
+    if (tx) tx.innerHTML = fuzzy ? markFuzzy(s.text, q) : mark(s.text, q);
+    if (orig) orig.innerHTML = fuzzy ? esc(s.original_text || "") : mark(s.original_text, q);
     if (q && spkOk && match) hits++;
   });
   trHit = -1;
   const count = $("#tr-count");
-  if (count) count.textContent = q ? (hits ? `${hits} line${hits === 1 ? "" : "s"} match` : "No matches") : "";
+  if (count) count.textContent = q ? (hits ? `${hits} line${hits === 1 ? "" : "s"} match${fuzzy ? " (similar spelling)" : ""}` : "No matches") : "";
   ["#tr-prev", "#tr-next"].forEach((b) => { if ($(b)) $(b).hidden = !q || hits < 2; });
 }
 function stepMatch(dir) {
