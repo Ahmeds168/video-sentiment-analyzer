@@ -51,7 +51,7 @@ def _time(t) -> str:
 
 
 def build_pdf(report: dict, title: str | None = None, recipient: str | None = None, transcript_only: bool = False,
-              analysis_only: bool = False) -> bytes:
+              analysis_only: bool = False, public_sample: bool = False) -> bytes:
     regular, bold = _fonts()
     ss = getSampleStyleSheet()
     P = lambda name, **kw: ParagraphStyle(name, parent=ss["Normal"], **{"fontName": regular, "textColor": INK, "alignment": TA_LEFT, **kw})
@@ -80,7 +80,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
         story.append(Paragraph(f"Prepared for <b>{_t(recipient)}</b>. Confidential: not to be copied or shared without permission.", small))
     if transcript_only:
         _transcript(story, segs, o, name_of, h2, body, small, tags=False)
-        return _build(story, title, recipient, regular, transcript_only=True)
+        return _build(story, title, recipient, regular, transcript_only=True, public_sample=public_sample)
 
     # risk + summary
     level = o.get("risk_level") or "none"
@@ -162,7 +162,7 @@ def build_pdf(report: dict, title: str | None = None, recipient: str | None = No
 
     if not (analysis_only or meta.get("report_kind") == "analysis"):
         _transcript(story, segs, o, name_of, h2, body, small, tags=True)
-    return _build(story, title, recipient, regular)
+    return _build(story, title, recipient, regular, public_sample=public_sample)
 
 
 def _transcript(story, segs, o, name_of, h2, body, small, tags: bool) -> None:
@@ -182,10 +182,11 @@ def _transcript(story, segs, o, name_of, h2, body, small, tags: bool) -> None:
         story.append(Paragraph("The original-language text, and search across the whole recording, are in the online report.", small))
 
 
-def _build(story, title, recipient, regular, transcript_only: bool = False) -> bytes:
+def _build(story, title, recipient, regular, transcript_only: bool = False, public_sample: bool = False) -> bytes:
     note = ("Machine transcript and translation, checked by a person" if transcript_only
             else "Machine-learning estimates for human review, not verdicts")
-    foot = f"Spectra · {'Confidential, prepared for ' + recipient if recipient else 'Confidential'} · {note}"
+    who = "Public sample" if public_sample else ("Confidential, prepared for " + recipient if recipient else "Confidential")
+    foot = f"Spectra · {who} · {note}"
 
     def on_page(canvas, doc):
         canvas.saveState()
