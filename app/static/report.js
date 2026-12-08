@@ -24,7 +24,9 @@ function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime 
 
 // Size the player for video unless the file has no picture. Older reports have no has_video, so fall
 // back to whether any visual check ran (face analysis alone can be skipped when OpenCV is broken).
-const isAudioOnly = (m) => (m?.has_video != null ? !m.has_video : !(m?.modalities?.face || m?.modalities?.visual_content));
+const isAudioOnly = (m) => m?.has_video != null ? !m.has_video
+  : m?.modalities ? !(m.modalities.face || m.modalities.visual_content)
+  : false;                         // no information (e.g. transcript-only links made before has_video): show it as video
 
 // A "Transcript" order: show the searchable transcript and hide every score, chart and flag.
 const isTranscript = (r) => r?.meta?.report_kind === "transcript";
