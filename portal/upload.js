@@ -38,7 +38,7 @@
   // limits for this visitor (or for an upload code in the link)
   api("/u/check", code ? { code } : {}).then((j) => {
     maxMb = j.max_mb;
-    $("#drop-hint").textContent = `MP4, MOV, MKV, WEBM, AVI or audio files · up to ${size(maxMb * 1048576)}`;
+    $("#drop-hint").textContent = `Video: MP4, MOV, MKV, WEBM, AVI · Audio: MP3, WAV, M4A, OGG, FLAC, AAC · up to ${size(maxMb * 1048576)}`;
     if (j.note) $("#drop-hint").textContent = j.note;
   }).catch((e) => { if (code) $("#drop-hint").textContent = e.message; });
 
@@ -61,7 +61,7 @@
 
   function update() {
     $("#go").disabled = uploading || !file || !emailOk() || !$("#ok").checked;
-    $("#go").title = !file ? "Choose a video first" : !emailOk() ? (byOrder ? "Enter your order number" : "Enter your email") : !$("#ok").checked ? "Tick the box to confirm" : "";
+    $("#go").title = !file ? "Choose a video or audio file first" : !emailOk() ? (byOrder ? "Enter your order number" : "Enter your email") : !$("#ok").checked ? "Tick the box to confirm" : "";
   }
 
   const drop = $("#drop"), input = $("#file");
@@ -158,7 +158,7 @@
 
   $("#cancel").addEventListener("click", () => { cancelled = true; current?.abort(); });
   $("#again").addEventListener("click", () => {
-    file = null; $("#drop-text").innerHTML = "<strong>Choose a video</strong> or drag it here"; $("#notes").value = "";
+    file = null; $("#drop-text").innerHTML = "<strong>Choose a video or audio file</strong> or drag it here"; $("#notes").value = "";
     show("#upload"); update();
   });
   window.addEventListener("beforeunload", (e) => { if (uploading) { e.preventDefault(); e.returnValue = ""; } });
