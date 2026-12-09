@@ -222,6 +222,18 @@ class ShareStore:
         rec = self._get_record(token)
         return self.public({**rec, "status": "ready", "_views": self._views(token)}) if rec else None
 
+    def report(self, token: str) -> dict | None:
+        """The copy of the report stored for this link (what the customer sees)."""
+        return self._get_record(token, "reports") if TOKEN_RE.fullmatch(token or "") else None
+
+    def video_url(self, token: str, seconds: int = 6 * 3600) -> str | None:
+        """A short-lived private link to the link's copy of the video, for the dashboard's player."""
+        rec = self._get_record(token) if TOKEN_RE.fullmatch(token or "") else None
+        if not rec or not rec.get("has_video"):
+            return None
+        return self.client.generate_presigned_url(
+            "get_object", Params={"Bucket": self.s.r2_bucket, "Key": f"videos/{token}.mp4"}, ExpiresIn=seconds)
+
     def _views(self, token: str) -> dict:
         try:
             return self._get_record(token, "views") or {}

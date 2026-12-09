@@ -197,3 +197,20 @@ def test_analysis_only_share_has_no_transcript(client, r2, media):  # noqa: F811
     assert rep["overall"]["risk_score"] == job["result"]["overall"]["risk_score"]
     assert all(seg["text"] == "" and "original_text" not in seg for seg in rep["segments"])
     assert len(rep["segments"]) == len(job["result"]["segments"])
+
+
+def test_open_shared_report_and_video(client, r2, media):  # noqa: F811
+    job_id, job = _analyse(client, media)
+    t = client.post("/api/shares", json={"job_id": job_id, "include_video": True}).json()["token"]
+    s = _wait(client, t)
+    rep = client.get(f"/api/shares/{t}/report")
+    assert rep.status_code == 200 and rep.json()["segments"][0]["text"] == job["result"]["segments"][0]["text"]
+    m = client.get(f"/api/shares/{t}/media", follow_redirects=False)
+    if s["has_video"]:
+        assert m.status_code == 302 and f"videos/{t}.mp4" in m.headers["location"]
+    else:
+        assert m.status_code == 404
+    t2 = client.post("/api/shares", json={"job_id": job_id, "include_video": False}).json()["token"]
+    _wait(client, t2)
+    assert client.get(f"/api/shares/{t2}/media", follow_redirects=False).status_code == 404
+    assert client.get("/api/shares/" + "z" * 32 + "/report").status_code == 404

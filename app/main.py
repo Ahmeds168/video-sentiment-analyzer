@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -268,6 +268,23 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
         if rec is None:
             raise HTTPException(404, "Link not found")
         return rec
+
+    @app.get("/api/shares/{token}/report")
+    def share_report(token: str):
+        """Open a shared link's report in the dashboard, e.g. after Colab restarted and the analysis is gone."""
+        _need_shares()
+        rep = shares.report(token)
+        if rep is None:
+            raise HTTPException(404, "This link's report is no longer stored (expired links are cleared hourly)")
+        return rep
+
+    @app.get("/api/shares/{token}/media")
+    def share_media(token: str):
+        _need_shares()
+        url = shares.video_url(token)
+        if not url:
+            raise HTTPException(404, "This link has no video")
+        return RedirectResponse(url, status_code=302)
 
     @app.patch("/api/shares/{token}")
     def extend_share(token: str, body: ExtendIn):

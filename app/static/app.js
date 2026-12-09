@@ -116,6 +116,30 @@ function goHome() {
   show("#upload"); loadHistory(); loadInbox(); window.scrollTo({ top: 0 });
 }
 
+// Open a shared link's report in full. The original analysis if this server still has it (everything,
+// editable); otherwise the copy stored with the link, with its video, read-only like a report file.
+async function openShared(s, btn) {
+  if (!s) return;
+  const label = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  try {
+    if (s.job_id) {
+      const j = await fetch(`/api/jobs/${s.job_id}`);
+      if (j.ok && (await j.json()).status === "done") { mediaUrl = null; return openJob(s.job_id); }
+    }
+    const r = await fetch(`/api/shares/${s.token}/report`); const rep = await r.json();
+    if (!r.ok) throw new Error(rep.detail || r.statusText);
+    currentJob = null; history.replaceState(null, "", location.pathname);
+    if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+    names = {}; spkFilter = null; fromFile = true;
+    mediaUrl = s.has_video ? `/api/shares/${s.token}/media` : null;
+    render(rep); window.scrollTo({ top: 0 });
+  } catch (err) {
+    alert("Couldn't open this report: " + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
 function openJob(id) {
   mediaUrl = `/api/jobs/${id}/media`;
   show("#progress"); setProgress(0.05, "Opening saved analysis…");
@@ -273,6 +297,7 @@ async function loadShares(highlight, opts = {}) {
         ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
         <div class="acts">
           ${s.status === "ready" && contact?.email ? `<a class="btn primary sh-mail" target="_blank" rel="noopener">Email ${esc(contact.email)}</a><a class="btn ghost sh-gmail" target="_blank" rel="noopener">Open in Gmail</a>` : ""}
+          ${opts.all && (s.status === "ready" || s.status === "expired") ? `<button class="btn primary sh-open">Open report</button>` : ""}
           ${s.status === "ready" ? `<button class="btn ghost sh-msg">Copy message</button>` : ""}
           ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}
           ${s.status !== "uploading" ? `<button class="btn ghost sh-revoke">${s.status === "error" ? "Remove" : "Delete link"}</button>` : ""}
@@ -294,6 +319,7 @@ async function loadShares(highlight, opts = {}) {
         try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand("copy"); }
         ev.target.textContent = "Copied"; setTimeout(() => (ev.target.textContent = "Copy"), 1500);
       });
+      el.querySelector(".sh-open")?.addEventListener("click", (ev) => openShared(list.find((x) => x.token === t), ev.target));
       el.querySelector(".sh-extend")?.addEventListener("click", async () => {
         const v = prompt("Make the link work for how many more days from now? (e.g. 3, or 0.5 for 12 hours)", "3");
         if (v === null) return;

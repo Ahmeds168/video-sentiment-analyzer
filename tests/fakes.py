@@ -135,6 +135,9 @@ class FakeR2:
         with open(Filename, "rb") as f:
             self.objects[Key] = {"body": f.read(), "type": (ExtraArgs or {}).get("ContentType"), "meta": {}}
 
+    def generate_presigned_url(self, op, Params, ExpiresIn=3600):
+        return f"https://r2.example/{Params['Bucket']}/{Params['Key']}?sig=x&exp={ExpiresIn}"
+
     def get_object(self, Bucket, Key):
         import io
         if Key not in self.objects:
