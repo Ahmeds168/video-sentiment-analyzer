@@ -21,6 +21,7 @@ function show(id) {
   ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id));
   $("#history").hidden = id !== "#upload" || !$("#history-list").children.length;
   $("#inbox").hidden = id !== "#upload" || !intakeOn;
+  $("#all-shares").hidden = id !== "#upload" || !sharesOn;
 }
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
 function fail(msg, title = "Analysis failed.") {
@@ -251,14 +252,17 @@ function watchShare(token) {
   tick();
 }
 
-async function loadShares(highlight) {
+// opts.box: where to draw the list; opts.all: every link, not only this report's (home screen)
+async function loadShares(highlight, opts = {}) {
+  const box = $(opts.box || "#sh-list"), contact = opts.all ? null : contact;
+  const reload = () => loadShares(undefined, opts);
   try {
-    const q = currentJob && !fromFile ? `?job_id=${currentJob}` : "";
+    const q = opts.all ? "" : currentJob && !fromFile ? `?job_id=${currentJob}` : "";
     const r = await fetch(`/api/shares${q}`); const j = await r.json();
     if (!r.ok) throw new Error(j.detail || r.statusText);
     let list = j.shares || [];
-    if (!q) list = list.filter((s) => !s.job_id);
-    $("#sh-list").innerHTML = list.length ? list.map((s) => {
+    if (!q && !opts.all) list = list.filter((s) => !s.job_id);
+    box.innerHTML = list.length ? list.map((s) => {
       const state = s.status === "ready" ? `Works until ${fmtDate(s.expires_at)}` : s.status === "expired" ? `Expired ${fmtDate(s.expires_at)}`
         : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
       return `<div class="sh-item ${s.status}${s.token === highlight ? " new" : ""}" data-token="${esc(s.token)}">
@@ -268,18 +272,18 @@ async function loadShares(highlight) {
           : "Not opened yet"}</div>` : ""}
         ${s.status === "ready" ? `<div class="url"><input readonly value="${esc(s.url)}" aria-label="Share link"><button class="btn sh-copy">Copy</button></div>` : ""}
         <div class="acts">
-          ${s.status === "ready" && shareContact?.email ? `<a class="btn primary sh-mail" target="_blank" rel="noopener">Email ${esc(shareContact.email)}</a><a class="btn ghost sh-gmail" target="_blank" rel="noopener">Open in Gmail</a>` : ""}
+          ${s.status === "ready" && contact?.email ? `<a class="btn primary sh-mail" target="_blank" rel="noopener">Email ${esc(contact.email)}</a><a class="btn ghost sh-gmail" target="_blank" rel="noopener">Open in Gmail</a>` : ""}
           ${s.status === "ready" ? `<button class="btn ghost sh-msg">Copy message</button>` : ""}
           ${s.status === "ready" || s.status === "expired" ? `<button class="btn ghost sh-extend">${s.status === "expired" ? "Reactivate" : "Change expiry"}</button>` : ""}
           ${s.status !== "uploading" ? `<button class="btn ghost sh-revoke">${s.status === "error" ? "Remove" : "Delete link"}</button>` : ""}
         </div></div>`;
     }).join("") : `<p class="muted small">None yet.</p>`;
-    $("#sh-list").querySelectorAll(".sh-item").forEach((el) => {
+    box.querySelectorAll(".sh-item").forEach((el) => {
       const t = el.dataset.token;
       const s = list.find((x) => x.token === t);
       if (s && s.status === "ready") {
         const subject = `Your Spectra report: ${s.title || "analysis"}`, body = customerMessage(s);
-        const to = shareContact?.email || "";
+        const to = contact?.email || "";
         const mail = el.querySelector(".sh-mail"), gmail = el.querySelector(".sh-gmail");
         if (mail) mail.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
         if (gmail) gmail.href = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -297,23 +301,32 @@ async function loadShares(highlight) {
         if (!(minutes >= 5)) return alert("Enter a number of days, at least 0.01.");
         const r = await fetch(`/api/shares/${t}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expires_in_minutes: minutes }) });
         if (!r.ok) alert("Couldn't change it: " + ((await r.json()).detail || r.statusText));
-        loadShares();
+        reload();
       });
       el.querySelector(".sh-revoke")?.addEventListener("click", async () => {
         if (!confirm("Delete this link? The customer won't be able to open it any more, and its copy of the video is removed.")) return;
         await fetch(`/api/shares/${t}`, { method: "DELETE" });
-        loadShares();
+        reload();
       });
     });
     clearTimeout(listPoll);
-    if (list.some((s) => s.status === "uploading")) listPoll = setTimeout(() => loadShares(), 2000);
+    if (list.some((s) => s.status === "uploading")) listPoll = setTimeout(reload, 2000);
   } catch (err) {
-    $("#sh-list").innerHTML = `<p class="muted small">Couldn't load links: ${esc(err.message)}</p>`;
+    box.innerHTML = `<p class="muted small">Couldn't load links: ${esc(err.message)}</p>`;
   }
 }
 
 /* ------------------------------------------------- customer uploads (intake) */
 var intakeOn = false, intakeCfg = null;   // var: show() may run before this line
+var sharesOn = false;
+fetch("/api/shares/config").then((r) => r.json()).then((c) => {
+  sharesOn = !!c.enabled;
+  if (!$("#upload").hidden) $("#all-shares").hidden = !sharesOn;
+}).catch(() => {});
+$("#all-shares-load").addEventListener("click", () => {
+  $("#all-shares-load").textContent = "Refresh";
+  loadShares(undefined, { box: "#all-shares-list", all: true });
+});
 const LANG_NAMES = { auto: "Detect automatically", ur: "Urdu", pa: "Punjabi", hi: "Hindi", en: "English", sd: "Sindhi", ps: "Pashto", ar: "Arabic", fa: "Persian", bn: "Bengali" };
 const mb = (b) => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.max(0.1, b / 1048576).toFixed(1)} MB`;
 

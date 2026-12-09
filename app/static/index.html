@@ -100,6 +100,15 @@
     <p class="muted small"><a href="/api/labels/export" id="labels-export" download>Download my flag labels (test data)</a> · every moment you marked Correct or False flag, with the second check's verdict. Save it before Colab stops: saved reports are deleted then.</p>
   </section>
 
+  <section id="all-shares" class="card" hidden>
+    <div class="inbox-head">
+      <h3>All shared links</h3>
+      <div class="inbox-actions"><button id="all-shares-load" class="btn ghost">Show links</button></div>
+    </div>
+    <p class="muted small">Every customer link you've made, from any session, even after Colab restarts. Change when a link expires, reactivate one that has just expired, or delete it.</p>
+    <div id="all-shares-list" class="sh-list"></div>
+  </section>
+
   <section id="progress" class="card" hidden>
     <div class="prog-head"><strong id="stage">Uploading…</strong><span id="pct" class="mono">0%</span></div>
     <div class="bar"><div id="bar-fill"></div></div>
