@@ -378,18 +378,21 @@ Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of
 **One-time setup (about 10 minutes, in the browser):**
 
 1. Sign up at modal.com (GitHub sign-in works).
-2. *Secrets → Create new secret → Custom*, name it **`spectra`**, and add the same values as the Colab
-   secrets, under these names:
+2. *Settings → API Tokens → New Token* in Modal. In GitHub (*Settings → Secrets and variables →
+   Actions → New repository secret*) add the two values as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`.
+3. Add the app settings as GitHub repository secrets too, with these names (the same values as the
+   Colab secrets). Each deploy copies them into a Modal secret called `spectra`, so nothing is typed
+   into Modal:
    * `VSA_PASSWORD`: a password for the dashboard. **Required**, because the dashboard link is public.
    * `HF_TOKEN`: a Hugging Face read token (ShieldGemma 2; accept Google's terms first).
    * `VSA_R2_ACCOUNT_ID`, `VSA_R2_ACCESS_KEY_ID`, `VSA_R2_SECRET_ACCESS_KEY`, `VSA_SHARE_BASE_URL`: share
-     links and the customer inbox.
+     links and the customer inbox (`VSA_R2_BUCKET` only if you set `R2_BUCKET` in Colab).
    * `VSA_PORTAL_URL` (e.g. `https://spectra-upload.vercel.app`) and `VSA_LICENSE_PROFILE` (`commercial`
      for paid client work).
-   * Optional: `VSA_ENABLE_VERIFY=1` for the second check, `VSA_NTFY_TOPIC` for alerts,
-     `VSA_AUTO_ANALYZE=0` to turn the automatic inbox off.
-3. *Settings → API Tokens → New Token*. In GitHub, add the two values as repository secrets
-   `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (*Settings → Secrets and variables → Actions*).
+   * Optional: `VSA_ENABLE_VERIFY` = `1` for the second check, `VSA_NTFY_TOPIC` for alerts,
+     `VSA_AUTO_ANALYZE` = `0` to turn the automatic inbox off.
+
+   To change a setting later, update the GitHub secret and run the workflow again.
 4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes about 10 minutes. The log
    ends with the dashboard link. After that it redeploys by itself when the app changes.
 

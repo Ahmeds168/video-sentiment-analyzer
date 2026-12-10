@@ -3,7 +3,8 @@
 # One-time setup in GitHub -> Settings -> Secrets and variables -> Actions -> Secrets:
 #   MODAL_TOKEN_ID      from modal.com -> Settings -> API Tokens -> New Token
 #   MODAL_TOKEN_SECRET  (shown once, with the ID)
-# and in Modal a secret named "spectra" with the app settings (README lists them).
+#   VSA_PASSWORD (required) and the other app settings listed in README "Run on Modal";
+#   each deploy copies them into the Modal secret "spectra", so nothing is typed into Modal.
 # Then Actions -> "Deploy to Modal" -> Run workflow. After that it redeploys by itself when the app changes.
 name: Deploy to Modal
 
@@ -44,11 +45,50 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install Modal
+        if: steps.cfg.outputs.skip != 'true'
+        run: pip install -q "modal>=1.7,<1.8"
+
+      # The app settings live in GitHub secrets with the same names; this copies the ones that are
+      # set into the Modal secret "spectra" (replacing it), so nothing has to be typed into Modal.
+      - name: Update the "spectra" secret in Modal
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          VSA_PASSWORD: ${{ secrets.VSA_PASSWORD }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          VSA_R2_ACCOUNT_ID: ${{ secrets.VSA_R2_ACCOUNT_ID }}
+          VSA_R2_ACCESS_KEY_ID: ${{ secrets.VSA_R2_ACCESS_KEY_ID }}
+          VSA_R2_SECRET_ACCESS_KEY: ${{ secrets.VSA_R2_SECRET_ACCESS_KEY }}
+          VSA_R2_BUCKET: ${{ secrets.VSA_R2_BUCKET }}
+          VSA_SHARE_BASE_URL: ${{ secrets.VSA_SHARE_BASE_URL }}
+          VSA_PORTAL_URL: ${{ secrets.VSA_PORTAL_URL }}
+          VSA_LICENSE_PROFILE: ${{ secrets.VSA_LICENSE_PROFILE }}
+          VSA_ENABLE_VERIFY: ${{ secrets.VSA_ENABLE_VERIFY }}
+          VSA_NTFY_TOPIC: ${{ secrets.VSA_NTFY_TOPIC }}
+          VSA_AUTO_ANALYZE: ${{ secrets.VSA_AUTO_ANALYZE }}
+        run: |
+          set -e
+          umask 077
+          f="$RUNNER_TEMP/spectra-secret.json"
+          python3 - "$f" <<'EOF'
+          import json, os, sys
+          keys = ["VSA_PASSWORD", "HF_TOKEN", "VSA_R2_ACCOUNT_ID", "VSA_R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY",
+                  "VSA_R2_BUCKET", "VSA_SHARE_BASE_URL", "VSA_PORTAL_URL", "VSA_LICENSE_PROFILE", "VSA_ENABLE_VERIFY",
+                  "VSA_NTFY_TOPIC", "VSA_AUTO_ANALYZE"]
+          vals = {k: os.environ[k].strip() for k in keys if os.environ.get(k, "").strip()}
+          if "VSA_PASSWORD" not in vals:
+              sys.exit("VSA_PASSWORD is required: the dashboard link is public. Add it as a GitHub secret.")
+          json.dump(vals, open(sys.argv[1], "w"))
+          print("Settings copied to Modal:", ", ".join(sorted(vals)))       # names only, never values
+          EOF
+          modal secret create spectra --from-json "$f" --force > /dev/null
+          rm -f "$f"
+
       - name: Deploy
         if: steps.cfg.outputs.skip != 'true'
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: |
-          pip install -q "modal>=1.7,<1.8"
-          modal deploy deploy/modal_app.py
+        run: modal deploy deploy/modal_app.py
