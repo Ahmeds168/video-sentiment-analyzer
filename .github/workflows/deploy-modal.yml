@@ -68,6 +68,16 @@ jobs:
           VSA_ENABLE_VERIFY: ${{ secrets.VSA_ENABLE_VERIFY }}
           VSA_NTFY_TOPIC: ${{ secrets.VSA_NTFY_TOPIC }}
           VSA_AUTO_ANALYZE: ${{ secrets.VSA_AUTO_ANALYZE }}
+          # the same settings under their Colab names also work
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          SHARE_BASE_URL: ${{ secrets.SHARE_BASE_URL }}
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
+          LICENSE_PROFILE: ${{ secrets.LICENSE_PROFILE }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
           set -e
           umask 077
@@ -77,9 +87,17 @@ jobs:
           keys = ["VSA_PASSWORD", "HF_TOKEN", "VSA_R2_ACCOUNT_ID", "VSA_R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY",
                   "VSA_R2_BUCKET", "VSA_SHARE_BASE_URL", "VSA_PORTAL_URL", "VSA_LICENSE_PROFILE", "VSA_ENABLE_VERIFY",
                   "VSA_NTFY_TOPIC", "VSA_AUTO_ANALYZE"]
-          vals = {k: os.environ[k].strip() for k in keys if os.environ.get(k, "").strip()}
+          colab = {"VSA_PASSWORD": "APP_PASSWORD", "VSA_R2_ACCOUNT_ID": "R2_ACCOUNT_ID",
+                   "VSA_R2_ACCESS_KEY_ID": "R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY": "R2_SECRET_ACCESS_KEY",
+                   "VSA_R2_BUCKET": "R2_BUCKET", "VSA_SHARE_BASE_URL": "SHARE_BASE_URL", "VSA_PORTAL_URL": "PORTAL_URL",
+                   "VSA_LICENSE_PROFILE": "LICENSE_PROFILE", "VSA_NTFY_TOPIC": "NTFY_TOPIC"}
+          vals = {}
+          for k in keys:
+              v = (os.environ.get(k) or os.environ.get(colab.get(k, ""), "") or "").strip()
+              if v:
+                  vals[k] = v
           if "VSA_PASSWORD" not in vals:
-              sys.exit("VSA_PASSWORD is required: the dashboard link is public. Add it as a GitHub secret.")
+              sys.exit("A dashboard password is required (the link is public): add APP_PASSWORD or VSA_PASSWORD as a GitHub secret.")
           json.dump(vals, open(sys.argv[1], "w"))
           print("Settings copied to Modal:", ", ".join(sorted(vals)))       # names only, never values
           EOF

@@ -392,6 +392,8 @@ Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of
    * Optional: `VSA_ENABLE_VERIFY` = `1` for the second check, `VSA_NTFY_TOPIC` for alerts,
      `VSA_AUTO_ANALYZE` = `0` to turn the automatic inbox off.
 
+   The Colab names work as well (`APP_PASSWORD`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_BUCKET`, `SHARE_BASE_URL`, `PORTAL_URL`, `LICENSE_PROFILE`, `NTFY_TOPIC`); the `VSA_` name wins if both are set.
    To change a setting later, update the GitHub secret and run the workflow again.
 4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes about 10 minutes. The log
    ends with the dashboard link. After that it redeploys by itself when the app changes.
