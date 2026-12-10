@@ -32,8 +32,8 @@ jobs:
       - name: Check configuration
         id: cfg
         env:
-          ID: ${{ secrets.MODAL_TOKEN_ID }}
-          SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
+          SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
           VSA_PASSWORD: ${{ secrets.VSA_PASSWORD }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -69,8 +69,8 @@ jobs:
       - name: Update the "spectra" secret in Modal
         if: steps.cfg.outputs.skip != 'true'
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
           VSA_PASSWORD: ${{ secrets.VSA_PASSWORD }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           VSA_R2_ACCOUNT_ID: ${{ secrets.VSA_R2_ACCOUNT_ID }}
@@ -122,6 +122,6 @@ jobs:
       - name: Deploy
         if: steps.cfg.outputs.skip != 'true'
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
         run: modal deploy deploy/modal_app.py
