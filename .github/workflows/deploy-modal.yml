@@ -10,6 +10,12 @@ name: Deploy to Modal
 
 on:
   workflow_dispatch:
+    inputs:
+      gpu:
+        description: "GPU for the analysis (L4 is faster, T4 is cheaper)"
+        default: "L4"
+        type: choice
+        options: [L4, T4]
   push:
     branches: [main]
     paths:
@@ -124,4 +130,5 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
+          SPECTRA_GPU: ${{ inputs.gpu || vars.SPECTRA_GPU || 'L4' }}
         run: modal deploy deploy/modal_app.py
