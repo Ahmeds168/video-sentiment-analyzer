@@ -278,7 +278,7 @@ function watchShare(token) {
 
 // opts.box: where to draw the list; opts.all: every link, not only this report's (home screen)
 async function loadShares(highlight, opts = {}) {
-  const box = $(opts.box || "#sh-list"), contact = opts.all ? null : contact;
+  const box = $(opts.box || "#sh-list"), contact = opts.all ? null : shareContact;
   const reload = () => loadShares(undefined, opts);
   try {
     const q = opts.all ? "" : currentJob && !fromFile ? `?job_id=${currentJob}` : "";
