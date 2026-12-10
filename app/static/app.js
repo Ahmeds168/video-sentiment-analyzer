@@ -183,7 +183,7 @@ fetch("/api/credits").then((r) => r.json()).then((c) => {
 }).catch(() => {});
 
 /* ----------------------------------------------------- customer share links */
-let shareCfg = null, sharePoll = null, listPoll = null, shareContact = null;
+let shareCfg = null, sharePoll = null, listPoll = null, shareContact = null, reportShares = [];
 
 const GENRE_NAMES = { commentary: "political commentary", speech: "speech / rally", interview: "interview", debate: "debate",
   sermon: "sermon", satire: "satire / comedy", vlog: "vlog" };
@@ -249,6 +249,12 @@ $("#share-form").addEventListener("submit", async (e) => {
                  title: $("#sh-title").value.trim() || null, recipient: $("#sh-recipient").value.trim() || null,
                  kind: $("#sh-kind").value };
   if (currentJob && !fromFile) body.job_id = currentJob; else body.report = report;
+  const same = reportShares.filter((s) => (s.status === "ready" || s.status === "uploading") && (s.kind || "full") === body.kind);
+  if (same.length) {
+    const what = body.kind === "transcript" ? "transcript-only link" : body.kind === "analysis" ? "analysis-only link" : "link";
+    const n = same.length === 1 ? `A working ${what} for this report already exists` : `${same.length} working ${what}s for this report already exist`;
+    if (!confirm(`${n} (see "Links for this analysis" below). Create another one?`)) return;
+  }
   $("#sh-create").disabled = true;
   try {
     const r = await fetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -280,12 +286,14 @@ function watchShare(token) {
 async function loadShares(highlight, opts = {}) {
   const box = $(opts.box || "#sh-list"), contact = opts.all ? null : shareContact;
   const reload = () => loadShares(undefined, opts);
+  if (!opts.all) reportShares = [];
   try {
     const q = opts.all ? "" : currentJob && !fromFile ? `?job_id=${currentJob}` : "";
     const r = await fetch(`/api/shares${q}`); const j = await r.json();
     if (!r.ok) throw new Error(j.detail || r.statusText);
     let list = j.shares || [];
     if (!q && !opts.all) list = list.filter((s) => !s.job_id);
+    if (!opts.all) reportShares = list;
     box.innerHTML = list.length ? list.map((s) => {
       const state = s.status === "ready" ? `Works until ${fmtDate(s.expires_at)}` : s.status === "expired" ? `Expired ${fmtDate(s.expires_at)}`
         : s.status === "uploading" ? `${esc(s.stage || "Uploading")}…` : `Failed: ${esc(s.error || "")}`;
