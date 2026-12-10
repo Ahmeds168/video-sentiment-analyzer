@@ -71,7 +71,8 @@ class RescoreIn(BaseModel):
     overrides: dict[str, str] = Field(default_factory=dict)   # {segment_id: quoted | own | auto}
 
 
-def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
+def create_app(analyzer_factory=None, share_client=None, job_manager=None) -> FastAPI:
+    """job_manager: run jobs somewhere else (deploy/modal_app.py passes a RemoteJobManager)."""
     settings = get_settings()
     taxonomy = load_taxonomy(settings.categories_path)
     visual_cfg = load_visual_config(settings.visual_content_path) if settings.enable_visual_content else None
@@ -81,7 +82,7 @@ def create_app(analyzer_factory=None, share_client=None) -> FastAPI:
             from .pipeline.analyzer import VideoAnalyzer
             return VideoAnalyzer(settings, taxonomy)
 
-    jobs = JobManager(settings, analyzer_factory)
+    jobs = job_manager(settings) if job_manager else JobManager(settings, analyzer_factory)
     app = FastAPI(title="Video Sentiment Analyzer", version="1.0.0",
                   description="Multimodal, multi-category sentiment and harmful-speech analysis of spoken video.")
     app.state.jobs = jobs

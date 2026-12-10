@@ -1,0 +1,54 @@
+# Deploys Spectra (dashboard + GPU analysis + automatic inbox check) to Modal. See README "Run on Modal".
+#
+# One-time setup in GitHub -> Settings -> Secrets and variables -> Actions -> Secrets:
+#   MODAL_TOKEN_ID      from modal.com -> Settings -> API Tokens -> New Token
+#   MODAL_TOKEN_SECRET  (shown once, with the ID)
+# and in Modal a secret named "spectra" with the app settings (README lists them).
+# Then Actions -> "Deploy to Modal" -> Run workflow. After that it redeploys by itself when the app changes.
+name: Deploy to Modal
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "config/**"
+      - "requirements.txt"
+      - "deploy/modal_app.py"
+      - ".github/workflows/deploy-modal.yml"
+
+concurrency:
+  group: modal-deploy
+  cancel-in-progress: false      # never stop a deploy halfway
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check configuration
+        id: cfg
+        env:
+          ID: ${{ secrets.MODAL_TOKEN_ID }}
+          SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          if [ -z "$ID" ] || [ -z "$SECRET" ]; then
+            echo "::notice::Modal isn't set up yet (add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET). Skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          python-version: "3.11"
+
+      - name: Deploy
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          pip install -q "modal>=1.7,<1.8"
+          modal deploy deploy/modal_app.py

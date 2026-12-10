@@ -1,0 +1,131 @@
+"""Spectra on Modal: the dashboard and the analysis, without Colab.
+
+  web          the dashboard (CPU, sleeps when unused)       https://<workspace>--spectra-web.modal.run
+  Worker       the analysis (L4 GPU, starts only for a job, one job at a time)
+  check_inbox  every 5 minutes: starts an analysis for each new customer upload, so a report
+               is waiting in the dashboard by the time you look. You still review it and send the link.
+
+Deploy (the GitHub workflow .github/workflows/deploy-modal.yml does this on every push):
+    pip install modal && modal deploy deploy/modal_app.py
+
+One-time setup is in README.md ("Run on Modal"). Settings come from a Modal secret named
+"spectra" holding the same values as the Colab secrets (VSA_PASSWORD, VSA_R2_*, HF_TOKEN, ...).
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import modal
+
+ROOT = Path(__file__).resolve().parent.parent
+CODE = "/root/spectra"
+DATA = "/data"
+GPU = os.environ.get("SPECTRA_GPU", "L4")          # T4 is cheaper but slower; L4 fits every model at once
+PY_SITE = "/usr/local/lib/python3.11/site-packages"
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "libglib2.0-0", "libsndfile1")
+    .pip_install("torch>=2.4", "torchaudio>=2.4")                      # CUDA 12 build with cuDNN 9
+    .pip_install_from_requirements(str(ROOT / "requirements.txt"))
+    .env({
+        "VSA_DATA_DIR": DATA,
+        "HF_HOME": f"{DATA}/models/huggingface",       # models download once into the volume
+        "TORCH_HOME": f"{DATA}/models/torch",
+        "VSA_SAFETY_CACHE": f"{DATA}/models/safety",
+        "PYTHONUNBUFFERED": "1",
+        # faster-whisper (CTranslate2) looks for cuBLAS/cuDNN on the library path; PyTorch's
+        # wheels bring them, they just aren't on the path (the same fix as the Colab notebook).
+        "LD_LIBRARY_PATH": f"{PY_SITE}/nvidia/cublas/lib:{PY_SITE}/nvidia/cudnn/lib",
+    })
+    .add_local_dir(ROOT, CODE, ignore=[".git", ".github", "data", "portal", "cloudflare", "tests", "**/__pycache__",
+                                       "**/node_modules", "*.ipynb", "deploy/*.sh"])
+)
+
+app = modal.App("spectra", image=image)
+volume = modal.Volume.from_name("spectra-data", create_if_missing=True)
+states = modal.Dict.from_name("spectra-jobs", create_if_missing=True)
+secret = modal.Secret.from_name("spectra")
+
+
+def _setup():
+    if CODE not in sys.path:
+        sys.path.insert(0, CODE)
+    os.chdir(CODE)
+    from app.config import get_settings
+    s = get_settings()
+    s.upload_dir.mkdir(parents=True, exist_ok=True)
+    s.results_dir.mkdir(parents=True, exist_ok=True)
+    return s
+
+
+def _intake(settings):
+    from app.intake import IntakeStore
+    from app.share import ShareStore
+    store = IntakeStore(settings, ShareStore(settings))
+    return store if store.enabled else None
+
+
+@app.cls(gpu=GPU, volumes={DATA: volume}, secrets=[secret], timeout=3 * 3600, max_containers=1,
+         scaledown_window=120, cpu=4, memory=32768)
+class Worker:
+    @modal.enter()
+    def load(self):
+        self.settings = _setup()
+        from app.config import load_taxonomy
+        from app.pipeline.analyzer import VideoAnalyzer
+        self.analyzer = VideoAnalyzer(self.settings, load_taxonomy(self.settings.categories_path))
+        self.intake = _intake(self.settings)
+
+    @modal.method()
+    def run(self, spec: dict):
+        from app.remote_worker import run_job
+        volume.reload()                    # see a file the dashboard has just saved
+        run_job(spec, analyzer=self.analyzer, settings=self.settings, states=states, intake=self.intake,
+                commit=volume.commit, ntfy_topic=os.environ.get("VSA_NTFY_TOPIC"))
+
+    @modal.method()
+    def analyze_text(self, text: str, mode: str = "thorough") -> dict:
+        return self.analyzer.analyze_text(text, mode=mode)
+
+
+def _manager(settings):
+    from app.remote import RemoteJobManager
+    worker = Worker()
+    return RemoteJobManager(settings, states=states, spawn=lambda spec: worker.run.spawn(spec),
+                            call_text=lambda text, mode: worker.analyze_text.remote(text, mode),
+                            reload=volume.reload, commit=volume.commit)
+
+
+@app.function(volumes={DATA: volume}, secrets=[secret], cpu=1, memory=2048, timeout=600,
+              scaledown_window=300, max_containers=1)
+@modal.concurrent(max_inputs=50)
+@modal.asgi_app(label="spectra-web")
+def web():
+    settings = _setup()
+    from app.main import create_app
+    return create_app(job_manager=lambda s: _manager(settings))
+
+
+@app.function(volumes={DATA: volume}, secrets=[secret], cpu=0.25, memory=512, timeout=300,
+              schedule=modal.Period(minutes=5))
+def check_inbox():
+    """Start the analysis of every new customer upload (a few CPU seconds; costs almost nothing)."""
+    if os.environ.get("VSA_AUTO_ANALYZE", "1") == "0":
+        return
+    settings = _setup()
+    intake = _intake(settings)
+    if intake is None:
+        print("Customer uploads aren't set up (R2 settings missing)")
+        return
+    from app.remote import intake_spec
+    from app.remote_worker import pending_uploads
+    jobs = _manager(settings)
+    for rec in pending_uploads(intake):
+        intake.mark(rec["id"], auto_attempts=int(rec.get("auto_attempts") or 0) + 1)
+        spec = intake_spec(rec)
+        job = jobs._start(spec)
+        intake.mark(rec["id"], status="analysing", job_id=job.id)
+        print(f"started job {job.id} for upload {rec['id']}")

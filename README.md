@@ -359,6 +359,44 @@ optional R2 / password secrets) under *Add-ons → Secrets* and tick them for th
 Models download again each session. Stop the session when you're done: idle time counts against the
 weekly quota.
 
+## Run on Modal (GPU only while it works, no notebook to keep open)
+
+`deploy/modal_app.py` runs Spectra on [Modal](https://modal.com), billed by the second:
+
+* **Dashboard**: a small CPU container at `https://<your-workspace>--spectra-web.modal.run`. It sleeps
+  when nobody uses it and wakes in a few seconds.
+* **Analysis**: an L4 GPU (about US$0.80 an hour) that starts only for a job and stops two minutes after
+  the last one. Jobs run one at a time and queue. Models download once into a Modal volume, so later
+  jobs start in about a minute.
+* **Automatic inbox**: every 5 minutes a tiny job checks the customer upload inbox and starts the
+  analysis of each new upload with the choices the customer made. The report waits in *Recent analyses*,
+  and you still review it and send the link. A failed upload is retried once automatically, then waits
+  for you. Set `VSA_NTFY_TOPIC` to get a phone alert when a report is ready.
+
+Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of L4 time.
+
+**One-time setup (about 10 minutes, in the browser):**
+
+1. Sign up at modal.com (GitHub sign-in works).
+2. *Secrets → Create new secret → Custom*, name it **`spectra`**, and add the same values as the Colab
+   secrets, under these names:
+   * `VSA_PASSWORD`: a password for the dashboard. **Required**, because the dashboard link is public.
+   * `HF_TOKEN`: a Hugging Face read token (ShieldGemma 2; accept Google's terms first).
+   * `VSA_R2_ACCOUNT_ID`, `VSA_R2_ACCESS_KEY_ID`, `VSA_R2_SECRET_ACCESS_KEY`, `VSA_SHARE_BASE_URL`: share
+     links and the customer inbox.
+   * `VSA_PORTAL_URL` (e.g. `https://spectra-upload.vercel.app`) and `VSA_LICENSE_PROFILE` (`commercial`
+     for paid client work).
+   * Optional: `VSA_ENABLE_VERIFY=1` for the second check, `VSA_NTFY_TOPIC` for alerts,
+     `VSA_AUTO_ANALYZE=0` to turn the automatic inbox off.
+3. *Settings → API Tokens → New Token*. In GitHub, add the two values as repository secrets
+   `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (*Settings → Secrets and variables → Actions*).
+4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes about 10 minutes. The log
+   ends with the dashboard link. After that it redeploys by itself when the app changes.
+
+The first job after deploying downloads the models (about 15 GB, 10–15 minutes). Customers should
+upload through the upload website: very large files sent straight to the dashboard can time out.
+To stop all spending, open the app in Modal and press *Stop*. Colab and Kaggle keep working as before.
+
 ## Always-on free hosting (Oracle Cloud)
 
 Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no
