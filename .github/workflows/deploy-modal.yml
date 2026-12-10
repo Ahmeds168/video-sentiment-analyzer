@@ -34,7 +34,22 @@ jobs:
         env:
           ID: ${{ secrets.MODAL_TOKEN_ID }}
           SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          VSA_PASSWORD: ${{ secrets.VSA_PASSWORD }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SHARE_BASE_URL: ${{ secrets.SHARE_BASE_URL }}
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
+          LICENSE_PROFILE: ${{ secrets.LICENSE_PROFILE }}
         run: |
+          # which settings this run can see (yes/no only, never the values)
+          for n in MODAL_TOKEN_ID:ID MODAL_TOKEN_SECRET:SECRET APP_PASSWORD VSA_PASSWORD HF_TOKEN R2_ACCOUNT_ID \
+                   R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY SHARE_BASE_URL PORTAL_URL LICENSE_PROFILE; do
+            name=${n%%:*}; var=${n##*:}
+            if [ -n "${!var}" ]; then echo "  $name: set"; else echo "  $name: not found"; fi
+          done
           if [ -z "$ID" ] || [ -z "$SECRET" ]; then
             echo "::notice::Modal isn't set up yet (add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET). Skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
