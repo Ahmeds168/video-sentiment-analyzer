@@ -45,3 +45,15 @@
   .sample-preview { gap: 10px; padding: 14px; }
   .sample-play { width: 32px; height: 32px; }
 }
+
+/* Why Spectra / who it's for */
+.card.info { margin-top: 18px; }
+.card.info h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -.01em; }
+.diff { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
+.diff li { line-height: 1.55; padding-left: 4px; }
+.diff li::marker { color: var(--accent); font-weight: 700; }
+.who-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.who-grid > div { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; }
+.who-grid h3 { font-size: 15px; margin: 0 0 6px; }
+.who-grid p { margin: 0; color: var(--muted); line-height: 1.5; }
+@media (max-width: 560px) { .who-grid { grid-template-columns: 1fr; } .card.info h2 { font-size: 20px; } }
