@@ -146,6 +146,12 @@ function openJob(id) {
   poll(id);
 }
 
+const PERSISTENT = /\.modal\.run$/.test(location.hostname);   // on Modal, reports are kept on a volume
+if (PERSISTENT) {
+  const notes = document.querySelectorAll("#history > p.muted.small");
+  if (notes[0]) notes[0].textContent = "Reports are kept on Spectra's storage. Download the JSON report if you want your own copy.";
+  if (notes[1]) notes[1].lastChild.textContent = " · every moment you marked Correct or False flag, with the second check's verdict.";
+}
 async function loadHistory() {
   try {
     const r = await fetch("/api/jobs"); if (!r.ok) return;
@@ -155,7 +161,7 @@ async function loadHistory() {
       const right = j.status === "done" ? `<span class="pill ${esc(j.risk_level || "none")}">${j.risk_score ?? "–"}</span>`
         : j.status === "error" ? `<span class="muted small">failed</span>` : `<span class="muted small">${pct(j.progress || 0)}</span>`;
       const kind = j.source === "text" ? "Text" : j.duration ? fmt(j.duration) : "";
-      return `<button class="hist" data-id="${esc(j.id)}"><span><span class="name">${esc(j.filename || j.id)}</span><br><span class="muted small">${esc(when)}${kind ? " · " + esc(kind) : ""}</span></span>${right}</button>`;
+      return `<button class="hist" data-id="${esc(j.id)}"><span class="hist-main"><span class="name">${esc(j.filename || j.id)}</span><span class="muted small hist-when">${esc(when)}${kind ? " · " + esc(kind) : ""}</span></span>${right}</button>`;
     }).join("");
     $("#history-list").querySelectorAll(".hist").forEach((b) => b.addEventListener("click", () => openJob(b.dataset.id)));
     $("#history").hidden = !$("#upload").hidden ? !jobs.length : true;

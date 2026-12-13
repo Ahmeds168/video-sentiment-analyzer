@@ -172,7 +172,10 @@ select.att { font-size: 12px; padding: 3px 6px; border-radius: 8px; }
 .hist { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 8px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; cursor: pointer; }
 .hist:first-child { border-top: 0; }
 .hist:hover { background: var(--surface-2); }
-.hist .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62vw; font-size: 14px; }
+.hist-main { flex: 1; min-width: 0; display: block; }
+.hist .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.hist .hist-when { display: block; }
+.hist > :last-child { flex: none; }
 .ctx { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 4px 6px; }
 
@@ -230,3 +233,7 @@ details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted);
 .ctx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .field { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0; }
 .field:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+
+/* Keep long dropdowns (e.g. "Type of video") inside narrow phone screens */
+.spk-pick { max-width: 100%; min-width: 0; }
+.spk-pick select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
