@@ -31,7 +31,9 @@ function fail(msg, title = "Analysis failed.") {
 }
 
 const linkUrl = () => $("#link-url").value.trim();
-$("#link-url").addEventListener("input", () => { $("#go").disabled = !file && !linkUrl(); });
+const linkReady = () => { $("#go").disabled = !file && !linkUrl(); };
+["input", "change", "paste", "keyup", "blur"].forEach((ev) => $("#link-url").addEventListener(ev, () => setTimeout(linkReady, 0)));
+$("#link-box").addEventListener("toggle", linkReady);
 async function analyzeLink() {
   show("#progress"); setProgress(0, "Sending the link…");
   try {

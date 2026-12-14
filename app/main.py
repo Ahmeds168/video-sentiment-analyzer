@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -125,9 +125,21 @@ def create_app(analyzer_factory=None, share_client=None, job_manager=None) -> Fa
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+    def _versioned_index() -> str:
+        """index.html with ?v=<content hash> on our scripts and styles, so phones fetch the new
+        files after an update instead of a cached old copy."""
+        import hashlib
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        for name in ("style.css", "report.js", "app.js"):
+            digest = hashlib.sha1((STATIC / name).read_bytes()).hexdigest()[:10]
+            html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+        return html
+
+    index_html = _versioned_index()
+
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(STATIC / "index.html")
+        return HTMLResponse(index_html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health")
     def health():

@@ -145,3 +145,12 @@ def test_link_on_modal_is_downloaded_by_the_gpu_worker(settings, fake_ytdlp):
     assert report and report["meta"]["filename"] == "Famous podcast episode"
     j = c.get(f"/api/jobs/{job_id}").json()
     assert j["status"] == "done" and j["filename"] == "Famous podcast episode"
+
+
+def test_dashboard_scripts_are_versioned(settings):
+    """After an update, phones must load the new app.js, not a cached copy (old copy = dead buttons)."""
+    import re
+    r = TestClient(create_app(analyzer_factory=_factory)).get("/")
+    assert r.headers["cache-control"] == "no-cache"
+    for name in ("app.js", "report.js", "style.css"):
+        assert re.search(rf'/static/{re.escape(name)}\?v=[0-9a-f]{{10}}"', r.text), name
