@@ -132,7 +132,13 @@
   <section id="results" hidden>
     <div class="grid top-grid">
       <div class="card media-card">
-        <video id="player" controls playsinline></video>
+        <div class="player-slot">
+          <div class="player-dock">
+            <video id="player" controls playsinline></video>
+            <button type="button" class="dock-close" aria-label="Close the floating player" title="Close the floating player" hidden>×</button>
+          </div>
+        </div>
+        <button type="button" class="dock-show" hidden>▶ Show player</button>
         <label id="attach" class="attach" hidden>
           <span class="muted small">No video loaded with this report.</span>
           <span class="btn ghost small-btn">Attach the original video</span>

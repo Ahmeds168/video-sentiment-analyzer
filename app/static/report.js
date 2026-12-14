@@ -20,7 +20,7 @@ const who = (id) => id ? `<span class="who" style="--spk:${spkColor(id)}"><span 
 
 /* --------------------------------------------------------------- render */
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); }
+function seek(t) { const p = $("#player"); if (!mediaUrl) return; p.currentTime = t; p.play().catch(() => {}); $("#evidence").open && $("#evidence").close(); dock.wake(); }
 
 // Whisper reports ISO codes ("hi"); show names ("Hindi"). The browser knows every language's name.
 const langName = (code) => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch { return code; } };
@@ -471,3 +471,30 @@ async function setAttribution(sel) {
     sel.disabled = false;
   }
 }
+
+/* ------------------------------------------------------- floating player */
+// When the player scrolls out of view it floats (see .player-dock.docked in style.css), so a time
+// tapped in the transcript or a flag list plays where the reader can see it. Its place in the card
+// keeps its height, so the page doesn't jump. × closes it; tapping another time brings it back.
+const dock = (() => {
+  const slot = document.querySelector(".player-slot"), box = document.querySelector(".player-dock");
+  const player = $("#player"), closeBtn = document.querySelector(".dock-close"), showBtn = document.querySelector(".dock-show");
+  if (!slot || !box || !player || !("IntersectionObserver" in window)) return { wake() {} };
+  let past = false, closed = false;
+  const loaded = () => !$("#results").hidden && !player.hidden && !!player.currentSrc;
+  function refresh() {
+    const on = past && !closed && loaded();
+    if (on && !box.classList.contains("docked")) slot.style.height = `${slot.offsetHeight}px`;
+    if (!on) slot.style.height = "";
+    box.classList.toggle("docked", on);
+    if (closeBtn) closeBtn.hidden = !on;
+    if (showBtn) showBtn.hidden = !(past && closed && loaded());
+    document.body.style.paddingBottom = on ? `${box.offsetHeight + 24}px` : "";   // the page's end stays reachable
+  }
+  new IntersectionObserver(([e]) => { past = !e.isIntersecting && e.boundingClientRect.bottom <= 64; refresh(); },
+    { rootMargin: "-64px 0px 0px 0px" }).observe(slot);   // 64px: the menu stuck at the top
+  closeBtn?.addEventListener("click", () => { closed = true; refresh(); showBtn?.focus(); });
+  showBtn?.addEventListener("click", () => { closed = false; refresh(); closeBtn?.focus(); });
+  ["loadedmetadata", "emptied"].forEach((ev) => player.addEventListener(ev, refresh));
+  return { wake() { closed = false; refresh(); } };
+})();
