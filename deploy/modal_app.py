@@ -2,6 +2,9 @@
 
   web          the dashboard (CPU, sleeps when unused)       https://<workspace>--spectra-web.modal.run
   Worker       the analysis (L4 GPU, starts only for a job, one job at a time)
+  PartWorker   helper GPUs for a long file: it is cut at pauses into parts of about 10 minutes, and
+               up to SPECTRA_PARALLEL_PARTS GPUs (Worker plus helpers, 4 by default) analyse parts at
+               once, then Worker merges them into one report (app/chunked.py)
   check_inbox  every 5 minutes: starts an analysis for each new customer upload, so a report
                is waiting in the dashboard by the time you look. You still review it and send the link.
 
@@ -24,6 +27,10 @@ CODE = "/root/spectra"
 DATA = "/data"
 MODELS = "/models"                                   # inside the image, filled at build time
 GPU = os.environ.get("SPECTRA_GPU", "L4")          # T4 is cheaper but slower; L4 fits every model at once
+# GPUs one long file may use at once (the job's own Worker plus helpers). Modal bills GPU seconds, so more
+# GPUs make a long file finish sooner at about the same cost; this cap keeps one huge file from running up
+# the bill all at once. 1 = never split.
+PARALLEL_PARTS = max(1, int(os.environ.get("SPECTRA_PARALLEL_PARTS", "4")))
 PY_SITE = "/usr/local/lib/python3.11/site-packages"
 
 image = (
@@ -102,12 +109,36 @@ class Worker:
     def run(self, spec: dict):
         from app.remote_worker import run_job
         volume.reload()                    # see a file the dashboard has just saved
+        parts = None
+        if PARALLEL_PARTS > 1:
+            helper = PartWorker()
+            parts = {"workers": PARALLEL_PARTS, "spawn": lambda task: helper.run_parts.spawn(task)}
         run_job(spec, analyzer=self.analyzer, settings=self.settings, states=states, intake=self.intake,
-                commit=volume.commit, ntfy_topic=os.environ.get("VSA_NTFY_TOPIC"))
+                commit=volume.commit, ntfy_topic=os.environ.get("VSA_NTFY_TOPIC"), parts=parts)
 
     @modal.method()
     def analyze_text(self, text: str, mode: str = "thorough") -> dict:
         return self.analyzer.analyze_text(text, mode=mode)
+
+
+@app.cls(gpu=GPU, volumes={DATA: volume}, secrets=[secret], timeout=3 * 3600,
+         max_containers=max(1, PARALLEL_PARTS - 1), scaledown_window=60, cpu=4, memory=32768)
+class PartWorker:
+    """A helper GPU for a long file: analyses the parts Worker hands it and returns their reports.
+    It never runs the second check (Worker does that once, on the merged report)."""
+
+    @modal.enter()
+    def load(self):
+        self.settings = _setup()
+        from app.config import load_taxonomy
+        from app.pipeline.analyzer import VideoAnalyzer
+        self.analyzer = VideoAnalyzer(self.settings, load_taxonomy(self.settings.categories_path))
+
+    @modal.method()
+    def run_parts(self, task: dict) -> list[dict]:
+        from app.remote_worker import run_part_task
+        volume.reload()                    # see the file Worker has just saved (a link or customer upload)
+        return run_part_task(task, analyzer=self.analyzer, states=states)
 
 
 def _manager(settings):

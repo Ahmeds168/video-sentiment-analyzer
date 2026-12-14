@@ -121,6 +121,14 @@ class Settings:
     max_speakers: int = field(default_factory=lambda: int(_env("MAX_SPEAKERS", "8")))
     diarization_threshold: float = field(default_factory=lambda: float(_env("DIARIZATION_THRESHOLD", "0.65")))
 
+    # --- long files in parts (only where several GPUs can take parts at once: Modal) ---------------
+    # files longer than this many seconds are cut at pauses and analysed in parts side by side (0 = never)
+    split_longer_than: float = field(default_factory=lambda: float(_env("SPLIT_LONGER_THAN", "900")))
+    part_seconds: float = field(default_factory=lambda: float(_env("PART_SECONDS", "600")))      # longest part
+    part_overlap: float = field(default_factory=lambda: float(_env("PART_OVERLAP", "5")))         # seconds past each cut
+    # how alike two parts' voices must be to count as one speaker (cosine distance; lower = stricter)
+    speaker_match_threshold: float = field(default_factory=lambda: float(_env("SPEAKER_MATCH_THRESHOLD", "0.55")))
+
     # --- models ------------------------------------------------------------
     whisper_model: str = field(default_factory=lambda: _env("WHISPER_MODEL", "auto"))   # auto = large-v3 on GPU, small on CPU
     language: str = field(default_factory=lambda: _env("LANGUAGE", "auto"))             # auto or a Whisper code, e.g. ur

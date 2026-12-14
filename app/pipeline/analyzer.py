@@ -214,9 +214,14 @@ class VideoAnalyzer:
     def reverify(self, report: dict, progress: Progress | None = None) -> dict:
         """Run the second check again on a finished report, e.g. after the reviewer described the video
         and its speakers. No other model runs: first-stage scores come from the stored raw outputs."""
-        p = progress or (lambda *_: None)
         if not self.s.enable_verify:
             raise RuntimeError("The second check is switched off on this server (SECOND_CHECK in Colab).")
+        return self.review_report(report, progress)
+
+    def review_report(self, report: dict, progress: Progress | None = None) -> dict:
+        """The second check over a whole report (a re-check, or a long file put back together from
+        its parts), then the report rebuilt with its verdicts."""
+        p = progress or (lambda *_: None)
         from .verify import context_block, review_passages
 
         cats, sc = self.tax.categories, self.tax.scoring
@@ -237,9 +242,36 @@ class VideoAnalyzer:
         p(1.0, "Done")
         return out
 
+    def _speaker_signatures(self, audio_np, sr: int, segments: list[Segment]) -> dict:
+        """Each speaker's voice as one ECAPA embedding, so a long file's parts can be matched up
+        (app/pipeline/chunking.py). Empty if there are no speakers or the encoder isn't available."""
+        from .chunking import speaker_clips, voice_signature
+
+        embed = getattr(self.diarizer, "embed", None)
+        segs = [seg.as_dict() for seg in segments]
+        clips = speaker_clips(segs)
+        if embed is None or audio_np is None or not clips:
+            return {}
+        out = {}
+        try:
+            for spk, spans in clips.items():
+                audio = [audio_np[int(a * sr):int(b * sr)] for a, b in spans]
+                audio = [c for c in audio if len(c) >= int(0.5 * sr)]
+                if not audio:
+                    continue
+                seconds = sum(float(x["end"]) - float(x["start"]) for x in segs if x.get("speaker") == spk)
+                out[spk] = {"embedding": voice_signature(embed(audio, sr)), "seconds": round(seconds, 1)}
+        except Exception as exc:     # matching falls back to keeping this part's speakers apart
+            print(f"Speaker signatures skipped: {exc}", flush=True)
+            return {}
+        return out
+
     def analyze(self, path: str | Path, mode: str | None = None, filename: str | None = None,
                 progress: Progress | None = None, num_speakers: int | None = None,
-                language: str | None = None, genre: str | None = None) -> dict:
+                language: str | None = None, genre: str | None = None,
+                second_check: bool = True, speaker_signatures: bool = False) -> dict:
+        """second_check=False and speaker_signatures=True are for one part of a long file
+        (app/chunked.py): the second check then runs once, on the merged report."""
         mode = mode if mode in ("fast", "thorough") else self.s.mode
         p = progress or (lambda *_: None)
         t0 = time.time()
@@ -263,9 +295,11 @@ class VideoAnalyzer:
                 need_audio = bool(tr["segments"]) and (self.s.enable_audio or self.s.diarization != "off")
                 audio_np, sr = load_wav(wav) if need_audio else (None, SAMPLE_RATE)
             segments, speaker_backend = self._speaker_stage(tr, audio_np, sr, num_speakers, p)
+            signatures = self._speaker_signatures(audio_np, sr, segments) if speaker_signatures else {}
         else:   # silent video: only the frames can be checked
             tr = {"language": None, "language_probability": 0.0, "translated": False, "segments": []}
             audio_np, sr, segments, speaker_backend = None, SAMPLE_RATE, [], None
+            signatures = {}
 
         meta = {
             "filename": filename or Path(path).name,
@@ -288,6 +322,8 @@ class VideoAnalyzer:
             "license_profile": self.s.license_profile,
             "credits": self.s.credits(),
         }
+        if speaker_signatures:
+            meta["speaker_signatures"] = signatures
         def scan(base: float, span: float):
             p(base, "Scanning frames for disturbing content")
             try:
@@ -331,8 +367,9 @@ class VideoAnalyzer:
         records = [fusion.build_segment(seg.as_dict(), text_out[i], audio_out[i], face_out[i],
                                         self.tax.categories, self.tax.scoring)
                    for i, seg in enumerate(segments)]
-        records = self._second_check(segments, text_out, records, audio_out, face_out, meta,
-                                     lambda f, st: p(0.95 + 0.04 * f, st))
+        if second_check:
+            records = self._second_check(segments, text_out, records, audio_out, face_out, meta,
+                                         lambda f, st: p(0.95 + 0.04 * f, st))
         meta["processing_seconds"] = round(time.time() - t0, 1)
         report = fusion.build_report(meta, records, self.tax.categories, self.tax.groups, self.tax.scoring,
                                      visual=visual, visual_cfg=self.visual_cfg)

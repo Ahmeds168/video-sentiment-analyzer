@@ -32,9 +32,12 @@ def notify(topic: str | None, title: str, message: str) -> None:
 
 
 def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambda: None,
-            ntfy_topic: str | None = None) -> dict | None:
+            ntfy_topic: str | None = None, parts: dict | None = None) -> dict | None:
     """Run one analysis or second check, keeping the shared job state up to date.
-    Returns the report, or None if it failed (the error is in the job state)."""
+    Returns the report, or None if it failed (the error is in the job state).
+
+    parts = {"workers": n, "spawn": start a helper GPU on a task} lets a long file be analysed in
+    parts on up to n GPUs at once (app/chunked.py); without it every file is analysed in one pass."""
     from .jobs import STOPPED_MSG, JobStopped
     job_id = spec["job_id"]
     last = {"stage": None, "checked": 0.0, "stop": False}
@@ -94,9 +97,22 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
             path = Path(spec["path"])
             if not path.exists():
                 raise FileNotFoundError("The uploaded file isn't on the shared volume")
-        result = analyzer.analyze(path, mode=spec.get("mode") or "thorough", filename=spec["filename"],
-                                  progress=progress, num_speakers=spec.get("num_speakers"),
-                                  language=spec.get("language"), genre=spec.get("genre"))
+        result = None
+        if parts and int(parts.get("workers") or 1) > 1:
+            from .chunked import analyze_in_parts, should_split
+            from .pipeline.media import probe
+            info = probe(path)
+            if should_split(info["duration"], settings, int(parts["workers"])):
+                try:
+                    result = analyze_in_parts(analyzer, path, info, spec=spec, workers=int(parts["workers"]),
+                                              spawn=parts["spawn"], progress=progress, commit=commit,
+                                              helper_progress=_helper_progress(states, job_id, int(parts["workers"])))
+                finally:
+                    _forget_helpers(states, job_id, int(parts["workers"]))
+        if result is None:
+            result = analyzer.analyze(path, mode=spec.get("mode") or "thorough", filename=spec["filename"],
+                                      progress=progress, num_speakers=spec.get("num_speakers"),
+                                      language=spec.get("language"), genre=spec.get("genre"))
         result["meta"]["job_id"] = job_id
         result["meta"]["stored_path"] = str(path)
         if spec.get("source"):
@@ -129,6 +145,76 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
                 pass
         notify(ntfy_topic, "Spectra: analysis failed", "An analysis failed. Open the dashboard for details.")
         return None
+
+
+def _helper_progress(states, job_id: str, workers: int):
+    """How far each helper GPU of a long file is (0..1), read at most every 3 seconds."""
+    from .chunked import progress_key
+    cache = {"at": 0.0, "values": [0.0] * (workers - 1)}
+
+    def read() -> list[float]:
+        if time.time() - cache["at"] >= 3:
+            cache["at"] = time.time()
+            vals = []
+            for w in range(1, workers):
+                try:
+                    vals.append(float((states.get(progress_key(job_id, w)) or {}).get("progress") or 0.0))
+                except Exception:
+                    vals.append(0.0)
+            cache["values"] = vals
+        return cache["values"]
+    return read
+
+
+def _forget_helpers(states, job_id: str, workers: int) -> None:
+    from .chunked import progress_key
+    for w in range(1, workers):
+        try:
+            if progress_key(job_id, w) in states:
+                states.pop(progress_key(job_id, w))
+        except Exception:
+            pass
+
+
+def run_part_task(task: dict, *, analyzer, states) -> list[dict]:
+    """What a helper GPU does with its share of a long file's parts (see app/chunked.py): analyse
+    them and hand the parts' reports back. It reports progress next to the job and stops when the
+    job is stopped."""
+    import tempfile
+
+    from .chunked import analyze_parts, progress_key
+    from .jobs import JobStopped
+    from .pipeline.chunking import Part
+
+    job_id, key = task["job_id"], progress_key(task["job_id"], int(task["worker"]))
+    last = {"checked": 0.0, "stop": False}
+
+    def progress(frac: float, stage: str) -> None:
+        if time.time() - last["checked"] >= 3:
+            last["checked"] = time.time()
+            try:
+                st = states.get(job_id) or {}
+                last["stop"] = bool(st.get("stop_requested")) or st.get("status") in ("stopped", "error")
+                states[key] = {"progress": round(float(frac), 4), "stage": stage, "updated": time.time()}
+            except Exception:
+                pass
+        if last["stop"]:
+            raise JobStopped()
+
+    path = Path(task["path"])
+    if not path.exists():
+        raise FileNotFoundError("The file to analyse isn't on the shared volume")
+    print(f"[job {job_id}] helper {task['worker']}: parts {[p['index'] + 1 for p in task['parts']]}", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = analyze_parts(analyzer, path, [Part.from_dict(p) for p in task["parts"]],
+                            has_video=bool(task.get("has_video")), mode=task.get("mode"),
+                            language=task.get("language"), genre=task.get("genre"),
+                            filename=task.get("filename"), progress=progress, workdir=Path(tmp))
+    try:
+        states[key] = {"progress": 1.0, "stage": "Done", "updated": time.time()}
+    except Exception:
+        pass
+    return out
 
 
 def pending_uploads(intake, max_attempts: int = 2) -> list[dict]:

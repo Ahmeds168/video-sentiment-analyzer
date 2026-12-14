@@ -88,6 +88,11 @@ class Diarizer:
             return self._pyannote_turns(audio, sr, num_speakers)
         return self._embedding_turns(audio, sr, segments, num_speakers)
 
+    def embed(self, clips: list[np.ndarray], sr: int) -> np.ndarray:
+        """ECAPA voice embeddings of audio clips (also used to match speakers across a long file's
+        parts, whichever backend separated them)."""
+        return self._encode(clips, sr)
+
     # ------------------------------------------------------------ embedding
     def _encode(self, clips: list[np.ndarray], sr: int) -> np.ndarray:
         import torch
