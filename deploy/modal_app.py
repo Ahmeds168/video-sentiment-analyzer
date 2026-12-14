@@ -22,6 +22,7 @@ import modal
 ROOT = Path(__file__).resolve().parent.parent
 CODE = "/root/spectra"
 DATA = "/data"
+MODELS = "/models"                                   # inside the image, filled at build time
 GPU = os.environ.get("SPECTRA_GPU", "L4")          # T4 is cheaper but slower; L4 fits every model at once
 PY_SITE = "/usr/local/lib/python3.11/site-packages"
 
@@ -36,14 +37,22 @@ image = (
     .pip_install_from_requirements(str(ROOT / "requirements.txt"))
     .env({
         "VSA_DATA_DIR": DATA,
-        "HF_HOME": f"{DATA}/models/huggingface",       # models download once into the volume
-        "TORCH_HOME": f"{DATA}/models/torch",
+        # Models live inside the image (downloaded by the build step below), not in the volume, so a
+        # new GPU container starts with them on disk instead of fetching them before the first video.
+        "HF_HOME": f"{MODELS}/huggingface",
+        "TORCH_HOME": f"{MODELS}/torch",
+        "VSA_MODELS_DIR": MODELS,
+        # ShieldGemma (8.6 GB, gated, used only when frames are flagged) still downloads once into the volume
         "VSA_SAFETY_CACHE": f"{DATA}/models/safety",
         "PYTHONUNBUFFERED": "1",
         # faster-whisper (CTranslate2) looks for cuBLAS/cuDNN on the library path; PyTorch's
         # wheels bring them, they just aren't on the path (the same fix as the Colab notebook).
         "LD_LIBRARY_PATH": f"{PY_SITE}/nvidia/cublas/lib:{PY_SITE}/nvidia/cudnn/lib",
     })
+    # Download every model into the image while it builds (about 14 GB; adds several minutes to a build
+    # that changes requirements.txt or this list, and nothing to a build that only changes the app code).
+    .add_local_file(ROOT / "deploy" / "prefetch_models.py", "/root/prefetch_models.py", copy=True)
+    .run_commands("python /root/prefetch_models.py")
     .add_local_dir(ROOT, CODE, ignore=[".git", ".github", "data", "portal", "cloudflare", "tests", "**/__pycache__",
                                        "**/node_modules", "*.ipynb", "deploy/*.sh"])
 )

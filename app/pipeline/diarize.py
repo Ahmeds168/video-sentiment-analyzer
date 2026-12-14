@@ -99,7 +99,7 @@ class Diarizer:
                 from speechbrain.pretrained import EncoderClassifier
             self._encoder = EncoderClassifier.from_hparams(
                 source="speechbrain/spkrec-ecapa-voxceleb",
-                savedir=str(self.s.data_dir / "models" / "spkrec-ecapa-voxceleb"),
+                savedir=str(self.s.models_dir / "spkrec-ecapa-voxceleb"),
                 run_opts={"device": self.device})
         out = []
         for i in range(0, len(clips), 32):

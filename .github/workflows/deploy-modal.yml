@@ -23,6 +23,7 @@ on:
       - "config/**"
       - "requirements.txt"
       - "deploy/modal_app.py"
+      - "deploy/prefetch_models.py"
       - ".github/workflows/deploy-modal.yml"
 
 concurrency:
