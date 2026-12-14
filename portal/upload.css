@@ -59,3 +59,21 @@
 @media (max-width: 560px) { .who-grid { grid-template-columns: 1fr; } .card.info h2 { font-size: 20px; } }
 .ad-video { display: block; width: 100%; max-width: 360px; aspect-ratio: 9 / 16; margin: 14px auto 10px; border-radius: 16px; background: #0f0e1a; }
 #in-action p.small { text-align: center; }
+
+/* Prices under the headline */
+.price-strip { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; }
+.price-strip li { font-size: 14px; padding: 5px 12px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); }
+.price-strip li:first-child { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.price-strip a { color: var(--accent); font-weight: 600; }
+
+/* Thorough / Fast: keep the radios reachable by keyboard and screen readers */
+.seg-control label { position: relative; }
+.seg-control input { display: block; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg-control input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Text-style button (Fiverr / Upwork order number) */
+.link-btn { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; text-align: left; }
+.link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+#about p { margin: 0 0 8px; line-height: 1.55; }
+#about a { color: var(--accent); }

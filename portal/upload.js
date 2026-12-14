@@ -85,6 +85,12 @@
   try { const saved = localStorage.getItem("spectra-lang"); if (saved && $("#lang").querySelector(`option[value="${saved}"]`)) $("#lang").value = saved; } catch {}
   $("#lang").addEventListener("change", () => { try { localStorage.setItem("spectra-lang", $("#lang").value); } catch {} });
 
+  // the plan the customer picked goes at the top of the note, so the Inbox shows it
+  const withPlan = () => {
+    const plan = $("#plan").value, note = $("#notes").value.trim();
+    return (plan ? `Plan: ${plan}` + (note ? "\n" : "") : "") + note;
+  };
+
   /* ----------------------------------------------------------------- upload */
   function putPart(url, blob, onProgress) {
     return new Promise((resolve, reject) => {
@@ -112,7 +118,7 @@
     try {
       window.spectraPing?.("start");
       st = await api("/u/start", {
-        code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, genre: $("#genre").value, notes: $("#notes").value, consent: true,
+        code, mode: mode(), language: $("#lang").value, speakers: +$("#spk").value, genre: $("#genre").value, notes: withPlan(), consent: true,
         file: { name: f.name, size: f.size, type: f.type },
         contact: byOrder ? { name: $("#name").value, order: $("#order").value.trim() } : { name: $("#name").value, email: $("#email").value.trim() },
       });

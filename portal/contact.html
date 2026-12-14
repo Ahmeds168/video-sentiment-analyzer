@@ -6,7 +6,26 @@
   <title>Contact · Spectra</title>
   <meta name="description" content="Send Spectra a question, a quote request, a refund or a data deletion request.">
   <link rel="canonical" href="https://spectra-upload.vercel.app/contact">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Contact · Spectra">
+  <meta property="og:description" content="Send Spectra a question, a quote request, a refund or a data deletion request.">
+  <meta property="og:url" content="https://spectra-upload.vercel.app/contact">
+  <meta property="og:site_name" content="Spectra">
+  <meta property="og:image" content="https://spectra-upload.vercel.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Spectra: search inside your Urdu, Hindi and Punjabi videos, with a searchable English transcript split by speaker">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Contact · Spectra">
+  <meta name="twitter:description" content="Send Spectra a question, a quote request, a refund or a data deletion request.">
+  <meta name="twitter:image" content="https://spectra-upload.vercel.app/og-image.png">
   <meta name="referrer" content="no-referrer">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/upload.css">
   <link rel="stylesheet" href="/legal.css">
@@ -17,7 +36,12 @@
 <body>
 <header class="top"><div class="wrap top-inner">
   <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Spectra</a>
-  <a href="/">Upload a video or audio file</a>
+  <nav class="top-nav" aria-label="Main">
+    <a href="/demo">Sample report</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/contact" aria-current="page">Contact</a>
+    <a class="btn primary nav-upload" href="/#upload">Upload a file</a>
+  </nav>
 </div></header>
 <main class="wrap legal">
   <article class="card hero">
@@ -66,6 +90,7 @@
     <a href="/acceptable-use">Acceptable use</a>
     <a href="/contact">Contact</a>
   </nav>
+  <p class="muted small">Spectra is run by Syed Ahmed Ali Shah, a software developer in Pakistan. <a href="https://ahmedalishah.vercel.app">Developer's portfolio</a> · <a href="/contact">Contact us</a></p>
   <p class="muted small">Scores are machine-learning estimates for human review, not verdicts. © 2026 Spectra.</p>
 </footer>
 </body>

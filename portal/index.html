@@ -10,9 +10,22 @@
   <meta property="og:title" content="Spectra · Searchable Urdu, Hindi and Punjabi Video">
   <meta property="og:description" content="Searchable, timestamped English transcripts of Urdu, Hindi and Punjabi video, split by speaker, with sentiment and content analysis.">
   <meta property="og:url" content="https://spectra-upload.vercel.app/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:site_name" content="Spectra">
+  <meta property="og:image" content="https://spectra-upload.vercel.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Spectra: search inside your Urdu, Hindi and Punjabi videos, with a searchable English transcript split by speaker">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Spectra · Searchable Urdu, Hindi and Punjabi Video">
+  <meta name="twitter:description" content="Searchable, timestamped English transcripts of Urdu, Hindi and Punjabi video, split by speaker, with sentiment and content analysis.">
+  <meta name="twitter:image" content="https://spectra-upload.vercel.app/og-image.png">
   <meta name="referrer" content="no-referrer">
   <title>Spectra · Searchable Urdu, Hindi and Punjabi Video Transcripts and Analysis</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/upload.css">
@@ -22,23 +35,33 @@
   <script src="/_vercel/insights/script.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="wrap top-inner">
-    <div class="brand"><span class="logo" aria-hidden="true"></span>Spectra</div>
-  </div>
-</header>
+<header class="top"><div class="wrap top-inner">
+  <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Spectra</a>
+  <nav class="top-nav" aria-label="Main">
+    <a href="/demo">Sample report</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/contact">Contact</a>
+    <a class="btn primary nav-upload" href="/#upload">Upload a file</a>
+  </nav>
+</div></header>
 
 <main class="wrap">
   <section id="upload" class="card hero">
     <h1>Search inside your Urdu, Hindi and Punjabi videos</h1>
-    <p class="usp">Search inside any Urdu, Hindi or Punjabi recording in English, find exactly who said what and jump to that second, with every risky moment flagged and checked by a person.</p>
+    <p class="usp">Get an English transcript split by speaker, find exactly who said what and jump to that second, with every risky moment flagged and checked by a person.</p>
+    <ul class="price-strip" aria-label="Prices">
+      <li><strong>Try 3 minutes free</strong></li>
+      <li>Transcripts from <strong>$1 a minute</strong></li>
+      <li>Transcript + analysis: <strong>$25</strong> for a video up to 10 minutes</li>
+      <li><a href="/pricing">See all prices</a></li>
+    </ul>
     <a class="sample-preview" href="/demo">
       <span class="sample-play" aria-hidden="true">▶</span>
       <span><strong>Explore a sample report</strong>
         <small>Hear an Urdu clip and read a Hindi report.</small></span>
       <span class="sample-arrow" aria-hidden="true">→</span>
     </a>
-    <p class="muted">Upload a video or audio recording: an interview, talk show, podcast, speech, lecture, or a recorded Zoom, Google Meet or Teams meeting. Spectra transcribes Urdu, Hindi, Punjabi, Roman Urdu and English speech, including a mix of them, translates it into English and splits it into timestamped lines by speaker, so you can search the whole recording and jump straight to any moment. It also scores every line for sentiment, emotion and 40+ kinds of harmful or sensitive content, from abuse and threats to sarcasm, propaganda and empathy, for a person to review. You'll receive a private link to your report by email.</p>
+    <p class="muted">Upload an interview, talk show, podcast, speech, lecture or recorded Zoom, Google Meet or Teams meeting, in Urdu, Hindi, Punjabi, Roman Urdu, English or a mix. You'll receive a private link to your report by email.</p>
 
     <label id="drop" class="drop" tabindex="0">
       <input id="file" type="file" hidden
@@ -49,6 +72,15 @@
     </label>
 
     <div class="row">
+      <label class="spk-pick">Plan
+        <select id="plan">
+          <option value="" selected>Not sure yet, ask me</option>
+          <option value="Transcript + Analysis">Transcript + Analysis · $2.50/min</option>
+          <option value="Transcript">Transcript · $1/min</option>
+          <option value="Analysis">Analysis · $2/min</option>
+          <option value="Free try">Free try · up to 3 min</option>
+        </select>
+      </label>
       <div class="seg-control" role="radiogroup" aria-label="Analysis mode">
         <label><input type="radio" name="mode" value="thorough" checked><span>Thorough</span></label>
         <label><input type="radio" name="mode" value="fast"><span>Fast</span></label>
@@ -99,11 +131,11 @@
     </div>
 
 
-    <p class="small muted market"><a href="#" id="order-toggle">Ordered on Fiverr or Upwork? Enter your order number instead of an email.</a></p>
+    <p class="small muted market"><button type="button" class="link-btn" id="order-toggle">Ordered on Fiverr or Upwork? Enter your order number instead of an email.</button></p>
 
     <details class="text-test">
       <summary>Add a note</summary>
-      <textarea id="notes" rows="3" maxlength="2000" placeholder="Transcript, Analysis, Transcript + Analysis or Free try? Add any context, such as timestamps to focus on."></textarea>
+      <textarea id="notes" rows="3" maxlength="2000" placeholder="Add any context, such as names to listen for or timestamps to focus on."></textarea>
     </details>
   </section>
 
@@ -148,6 +180,11 @@
       <div><h3>Teams and HR</h3><p>Find who agreed to what in a recorded Zoom meeting, even when it switches between Urdu and English.</p></div>
     </div>
   </section>
+  <section id="about" class="card info" aria-labelledby="about-h">
+    <h2 id="about-h">Who runs Spectra</h2>
+    <p>Spectra is built and run by Syed Ahmed Ali Shah, a software developer in Pakistan. Every report is checked by a person before it reaches you, and messages go to a real inbox: we usually reply within 2 working days.</p>
+    <p class="small"><a href="https://ahmedalishah.vercel.app">Developer's portfolio</a> · <a href="/contact">Contact us</a> · <a href="/terms">Terms</a></p>
+  </section>
 </main>
 
 <footer class="wrap foot">
@@ -160,6 +197,7 @@
     <a href="/contact">Contact</a>
   </nav>
   <p class="muted small">Files are stored privately and encrypted, used only for your analysis, and deleted within 14 days.</p>
+  <p class="muted small">Spectra is run by Syed Ahmed Ali Shah, a software developer in Pakistan. <a href="https://ahmedalishah.vercel.app">Developer's portfolio</a> · <a href="/contact">Contact us</a></p>
   <p class="muted small">Scores are machine-learning estimates for human review, not verdicts. © 2026 Spectra.</p>
 </footer>
 </body>
