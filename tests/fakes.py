@@ -77,6 +77,15 @@ class FakeDiarizer:
             return self.turns
         return [Turn(i * 4.0, i * 4.0 + 4.0, "A" if i % 2 == 0 else "B") for i in range(len(segments))]
 
+    def embed(self, clips, sr):
+        """A 'voice' from how loud each clip is: the test recordings give each speaker their own volume."""
+        import numpy as np
+        out = []
+        for c in clips:
+            angle = 10.0 * float(np.sqrt(np.mean(np.square(c))))
+            out.append([np.cos(angle), np.sin(angle)])
+        return np.asarray(out)
+
 
 class FakeAudio:
     def analyze(self, audio, sr, segments):

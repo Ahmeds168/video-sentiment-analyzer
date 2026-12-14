@@ -406,6 +406,27 @@ run time; add it to `deploy/prefetch_models.py` to build it in. Customers should
 upload through the upload website: very large files sent straight to the dashboard can time out.
 To stop all spending, open the app in Modal and press *Stop*. Colab and Kaggle keep working as before.
 
+### Long files in parts
+
+On Modal a file longer than 15 minutes (`VSA_SPLIT_LONGER_THAN`, in seconds) is analysed in parts
+side by side instead of in one long pass (`app/chunked.py`, `app/pipeline/chunking.py`):
+
+1. ffmpeg finds the pauses, and the file is cut at the pause nearest each planned cut into parts of at
+   most 10 minutes (`VSA_PART_SECONDS`). Each part reaches 5 seconds past its cuts (`VSA_PART_OVERLAP`),
+   so a sentence at a cut is heard whole by one part or the other.
+2. Up to 4 GPUs work at once (`SPECTRA_PARALLEL_PARTS` when deploying): the job's own GPU takes one share
+   of the parts, and helper GPUs (`PartWorker`) take the rest. Modal bills GPU seconds, so a 2-hour file
+   finishes in about the time of one part (plus cutting and merging) for about the same cost as one pass;
+   the cap keeps one huge file from using up the credit all at once.
+3. The parts are merged into one report: every time is moved by its part's start, so each flag still
+   links to the right second; each passage in an overlap is kept once; the parts' speakers are matched by
+   voice (SpeechBrain ECAPA), so "Speaker 2" is the same person all the way through; and the risk score
+   and every total are worked out again from the merged passages, never averaged from the parts. The
+   second check then runs once over the whole report.
+
+The report's `meta.parts` records the cuts, the number of GPUs and each part's language. Shorter files,
+Colab, Kaggle and text-only checks keep the single pass. `SPECTRA_PARALLEL_PARTS=1` turns splitting off.
+
 ## Analyse from a link
 
 In the dashboard, open **Or paste a link** under the upload box and paste a YouTube, X, Facebook,
@@ -506,6 +527,10 @@ segments that the cheap models flag as negative, toxic or mentioning a group.
 | `VSA_NUM_SPEAKERS` | `0` | fixed speaker count (0 = detect) |
 | `VSA_MAX_SPEAKERS` | `8` | upper limit when detecting |
 | `VSA_DIARIZATION_THRESHOLD` | `0.65` | lower = splits voices more eagerly |
+| `VSA_SPLIT_LONGER_THAN` | `900` | on Modal, analyse files longer than this (seconds) in parts on several GPUs (0 = never) |
+| `VSA_PART_SECONDS` | `600` | longest part of a long file |
+| `VSA_PART_OVERLAP` | `5` | seconds each part reaches past its cuts |
+| `VSA_SPEAKER_MATCH_THRESHOLD` | `0.55` | how alike two parts' voices must be to count as one speaker (lower = stricter) |
 | `VSA_HF_TOKEN` | — | enables pyannote |
 | `VSA_PASSWORD` | — | password-protect the whole app (HTTP Basic auth) |
 | `VSA_LICENSE_PROFILE` | `research` | `commercial` = only commercially licensed models |

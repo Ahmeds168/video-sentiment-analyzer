@@ -231,6 +231,8 @@ class RemoteJobManager:
         except Exception:
             states = []
         for job_id, st in states:
+            if not ID_RE.fullmatch(str(job_id)):
+                continue                       # a long file's helper progress ("<job>.part2"), not a job
             if st.get("mode") == "reverify" or job_id in rows:
                 continue
             st = self._state(job_id) or st
