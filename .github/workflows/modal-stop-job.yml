@@ -1,0 +1,40 @@
+# Stops a stuck Spectra GPU container on Modal and marks its job as failed in the dashboard,
+# so the next queued job starts. Actions -> "Modal: stop a job" -> Run workflow.
+name: "Modal: stop a job"
+
+on:
+  workflow_dispatch:
+    inputs:
+      container:
+        description: "Container ID to stop (ta-..., from the 'Modal logs' workflow)"
+        required: true
+      job:
+        description: "Job ID to mark as failed (12 characters)"
+        required: true
+
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
+      CONTAINER: ${{ inputs.container }}
+      JOB: ${{ inputs.job }}
+    steps:
+      - run: pip install -q "modal>=1.7,<1.8"
+      - name: Stop the container
+        run: |
+          [[ "$CONTAINER" =~ ^ta-[A-Za-z0-9]+$ ]] || { echo "bad container id"; exit 1; }
+          modal container stop "$CONTAINER" || true
+      - name: Mark the job as failed
+        run: |
+          python3 - <<'PY'
+          import os, re, time, modal
+          job = os.environ["JOB"]
+          assert re.fullmatch(r"[0-9a-f]{12}", job), "bad job id"
+          d = modal.Dict.from_name("spectra-jobs")
+          st = d.get(job) or {"id": job}
+          d[job] = {**st, "status": "error", "stage": "Stopped",
+                    "error": "Stopped by hand (it was stuck). Run it again.", "finished": time.time(), "updated": time.time()}
+          print("marked", job, "as stopped")
+          PY
