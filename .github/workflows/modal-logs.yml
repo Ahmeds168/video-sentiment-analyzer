@@ -21,5 +21,13 @@ jobs:
         run: |
           modal app list || true
           modal container list || true
+      - name: Job states
+        run: modal dict items spectra-jobs 20 || true
+      - name: Logs of each running container
+        run: |
+          for c in $(modal container list --json | python3 -c "import json,sys; print(' '.join(x.get('Container ID') or x.get('container_id') or '' for x in json.load(sys.stdin)))"); do
+            echo "===== container $c ====="
+            timeout 25 modal container logs "$c" | grep -v "GET /api/jobs/" | tail -60 || true
+          done
       - name: Recent logs
         run: timeout "${{ inputs.seconds || 90 }}" modal app logs spectra --timestamps || true
