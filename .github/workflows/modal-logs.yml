@@ -1,0 +1,25 @@
+# Prints the state and recent logs of the Spectra app on Modal (for troubleshooting).
+# Actions -> "Modal logs" -> Run workflow. Logs are visible only to people with access to this private repo.
+name: Modal logs
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "How many seconds of live logs to collect"
+        default: "90"
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID || secrets.MODEL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET || secrets.MODEL_TOKEN_SECRET }}
+    steps:
+      - run: pip install -q "modal>=1.7,<1.8"
+      - name: Apps and containers
+        run: |
+          modal app list || true
+          modal container list || true
+      - name: Recent logs
+        run: timeout "${{ inputs.seconds || 90 }}" modal app logs spectra --timestamps || true
