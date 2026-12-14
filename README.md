@@ -366,8 +366,8 @@ weekly quota.
 * **Dashboard**: a small CPU container at `https://<your-workspace>--spectra-web.modal.run`. It sleeps
   when nobody uses it and wakes in a few seconds.
 * **Analysis**: an L4 GPU (about US$0.80 an hour) that starts only for a job and stops two minutes after
-  the last one. Jobs run one at a time and queue. Models download once into a Modal volume, so later
-  jobs start in about a minute.
+  the last one. Jobs run one at a time and queue. The models are built into the app's image
+  (`deploy/prefetch_models.py`), so a new GPU container starts with them already on disk.
 * **Automatic inbox**: every 5 minutes a tiny job checks the customer upload inbox and starts the
   analysis of each new upload with the choices the customer made. The report waits in *Recent analyses*,
   and you still review it and send the link. A failed upload is retried once automatically, then waits
@@ -395,10 +395,14 @@ Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of
    The Colab names work as well (`APP_PASSWORD`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
    `R2_BUCKET`, `SHARE_BASE_URL`, `PORTAL_URL`, `LICENSE_PROFILE`, `NTFY_TOPIC`); the `VSA_` name wins if both are set.
    To change a setting later, update the GitHub secret and run the workflow again.
-4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes about 10 minutes. The log
-   ends with the dashboard link. After that it redeploys by itself when the app changes.
+4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes longer than before, because it
+   downloads the models (about 14 GB) into the image. The log ends with the dashboard link. After that
+   it redeploys by itself when the app changes; a deploy that changes only the app code reuses the models
+   and takes a minute or two.
 
-The first job after deploying downloads the models (about 15 GB, 10–15 minutes). Customers should
+Only the frame safety check (ShieldGemma, 8.6 GB, used when frames are flagged) still downloads at run
+time, once, into the Modal volume. A model you swap in through a `VSA_*_MODEL` setting also downloads at
+run time; add it to `deploy/prefetch_models.py` to build it in. Customers should
 upload through the upload website: very large files sent straight to the dashboard can time out.
 To stop all spending, open the app in Modal and press *Stop*. Colab and Kaggle keep working as before.
 

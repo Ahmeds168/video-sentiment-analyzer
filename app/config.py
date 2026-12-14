@@ -82,6 +82,10 @@ class Settings:
     device: str = field(default_factory=lambda: _env("DEVICE", "auto"))          # auto | cpu | cuda
     mode: str = field(default_factory=lambda: _env("MODE", "thorough"))          # thorough | fast
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", str(ROOT / "data"))))
+    # where models that need a folder of their own are kept (speaker embeddings); None = <data_dir>/models.
+    # On Modal this is a folder inside the image, so a new container doesn't fetch them again.
+    models_dir: Path | None = field(default_factory=lambda: Path(os.environ["VSA_MODELS_DIR"])
+                                    if os.getenv("VSA_MODELS_DIR") else None)
     categories_path: Path = field(default_factory=lambda: Path(_env("CATEGORIES", str(ROOT / "config" / "categories.yaml"))))
     abuse_lexicon_path: Path = field(default_factory=lambda: Path(_env("ABUSE_LEXICON", str(ROOT / "config" / "abuse_lexicon.yaml"))))
     enable_native_abuse: bool = field(default_factory=lambda: _flag("ENABLE_NATIVE_ABUSE", True))
@@ -150,6 +154,8 @@ class Settings:
     def __post_init__(self):
         if self.license_profile not in ("research", "commercial"):
             raise ValueError("VSA_LICENSE_PROFILE must be 'research' or 'commercial'")
+        if self.models_dir is None:
+            self.models_dir = self.data_dir / "models"
         research = self.license_profile == "research"
         for name in ("enable_visual", "enable_voice_emotion", "enable_hate_model", "enable_irony_model"):
             if getattr(self, name) is None:
