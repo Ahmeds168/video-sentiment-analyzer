@@ -77,31 +77,51 @@ def transcript_report(report: dict, title: str | None = None) -> dict:
                          for s in report.get("segments") or []]}
 
 
+# Scale down to at most 1280 px wide, keeping both sides even: H.264 refuses odd sizes (e.g. 853x480).
+SCALE = "scale='trunc(min(1280,iw)/2)*2':-2"
+
+
 def _probe(path: Path) -> dict:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name",
+    """The first real video stream and the first audio stream. A cover picture (an MP3's album art,
+    or the thumbnail that YouTube downloads embed) is a still image tagged attached_pic, not video."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                          "stream=index,codec_type,codec_name:stream_disposition=attached_pic",
                           "-of", "json", str(path)], capture_output=True, text=True, timeout=120)
     streams = json.loads(out.stdout or "{}").get("streams", [])
-    v = next((s["codec_name"] for s in streams if s.get("codec_type") == "video"), None)
-    a = next((s["codec_name"] for s in streams if s.get("codec_type") == "audio"), None)
-    return {"video": v, "audio": a}
+    video = next((s for s in streams if s.get("codec_type") == "video"
+                  and not (s.get("disposition") or {}).get("attached_pic")), None)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    return {"video": video and video.get("codec_name"), "video_index": video and video.get("index"),
+            "audio": audio and audio.get("codec_name")}
+
+
+class ConversionError(RuntimeError):
+    """The file couldn't be turned into something a browser can play. The message is for the user."""
 
 
 def browser_copy(src: Path, dst: Path) -> str:
-    """Write an MP4 every browser can play and seek in. Returns its content type."""
+    """Write an MP4 every browser can play and seek in. Returns its content type
+    (audio/mp4 when the file has sound but no picture, e.g. an MP3)."""
     info = _probe(src)
     base = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)]
-    if info["video"] is None:                     # audio only
-        cmd = base + ["-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
+    if info["video"] is None and info["audio"] is None:
+        raise ConversionError("The file has no sound or picture a browser can play. Share without the video.")
+    if info["video"] is None:                     # audio only (a cover picture, if any, is left out)
+        cmd = base + ["-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
         ctype = "audio/mp4"
-    elif info["video"] == "h264" and info["audio"] in (None, "aac") and src.suffix.lower() in (".mp4", ".m4v", ".mov"):
-        cmd = base + ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", str(dst)]
-        ctype = "video/mp4"
     else:
-        cmd = base + ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                      "-pix_fmt", "yuv420p", "-vf", "scale='min(1280,iw)':-2", "-c:a", "aac", "-b:a", "128k",
-                      "-movflags", "+faststart", str(dst)]
+        v = ["-map", f"0:{info['video_index']}", "-map", "0:a:0?"]
+        if info["video"] == "h264" and info["audio"] in (None, "aac") and src.suffix.lower() in (".mp4", ".m4v", ".mov"):
+            cmd = base + v + ["-c", "copy", "-movflags", "+faststart", str(dst)]
+        else:
+            cmd = base + v + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                              "-vf", SCALE, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
         ctype = "video/mp4"
-    subprocess.run(cmd, check=True, timeout=6 * 3600)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
+    if res.returncode != 0 or not dst.exists():
+        detail = (res.stderr or "").strip().splitlines()
+        raise ConversionError("Couldn't convert the file for the link"
+                              + (f": {detail[-1][:200]}" if detail else "") + ". Try sharing without the video.")
     return ctype
 
 
@@ -178,11 +198,11 @@ class ShareStore:
                     self._pending[token]["stage"] = text
         try:
             if media is not None:
-                stage("Converting the video for browsers")
+                stage("Converting the media for browsers")
                 with tempfile.TemporaryDirectory() as tmp:
                     out = Path(tmp) / "share.mp4"
                     ctype = browser_copy(media, out)
-                    stage(f"Uploading the video ({out.stat().st_size / 1048576:.0f} MB)")
+                    stage(f"Uploading the {'audio' if ctype.startswith('audio') else 'video'} ({out.stat().st_size / 1048576:.0f} MB)")
                     self.client.upload_file(str(out), self.s.r2_bucket, f"videos/{token}.mp4",
                                             ExtraArgs={"ContentType": ctype})
             stage("Uploading the report")

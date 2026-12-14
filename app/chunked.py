@@ -46,7 +46,7 @@ def cut_part(src: Path, part: Part, out_dir: Path, has_video: bool) -> Path:
            "-t", f"{part.length:.3f}"]
     if has_video:
         cmd += ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                "-vf", "scale='min(1280,iw)':-2", "-pix_fmt", "yuv420p",
+                "-vf", "scale='trunc(min(1280,iw)/2)*2':-2", "-pix_fmt", "yuv420p",
                 "-c:a", "pcm_s16le", "-ar", "16000", "-ac", "1"]
     else:
         cmd += ["-vn", "-c:a", "pcm_s16le", "-ar", "16000", "-ac", "1"]

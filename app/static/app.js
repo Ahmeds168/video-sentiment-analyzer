@@ -290,6 +290,7 @@ $("#share-btn").addEventListener("click", async () => {
   const canVideo = !!currentJob && !fromFile && report.meta.source !== "text";
   $("#sh-video").checked = canVideo; $("#sh-video").disabled = !canVideo;
   $("#sh-video").closest("label").title = canVideo ? "" : "This report was opened from a file, so the server doesn't have its video.";
+  $("#sh-video-text").textContent = report.meta.has_video === false ? "Include the audio" : "Include the video";
   $("#sh-progress").hidden = true;
   $("#share-dlg").showModal();
   if (cfg.enabled) loadShares();
