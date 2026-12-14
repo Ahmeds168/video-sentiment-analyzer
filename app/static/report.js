@@ -496,5 +496,6 @@ const dock = (() => {
   closeBtn?.addEventListener("click", () => { closed = true; refresh(); showBtn?.focus(); });
   showBtn?.addEventListener("click", () => { closed = false; refresh(); closeBtn?.focus(); });
   ["loadedmetadata", "emptied"].forEach((ev) => player.addEventListener(ev, refresh));
+  window.addEventListener("resize", refresh);   // phone turned sideways: keep the page-end space right
   return { wake() { closed = false; refresh(); } };
 })();
