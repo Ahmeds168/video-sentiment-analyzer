@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spectra · Speech Sentiment Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/_check/static/style.css">
+  
+  <script src="/_check/static/report.js" defer></script>
+  <script src="/_check/harness.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Spectra</div>
+    <nav><a href="/docs" target="_blank" rel="noopener">API docs</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="upload" class="card hero">
+    <h1>Detailed sentiment analysis for spoken video</h1>
+    <p class="muted">Upload a video of someone speaking. Spectra transcribes it, then nine machine-learning models read the words, the voice and the face to score 40+ categories — from misogyny, antisemitism and Islamophobia to sarcasm, propaganda and empathy.</p>
+
+    <label id="drop" class="drop" tabindex="0">
+      <input id="file" type="file" accept="video/*,audio/*" hidden>
+      <span class="drop-icon" aria-hidden="true">⬆</span>
+      <span id="drop-text"><strong>Choose a video</strong> or drag it here</span>
+      <span class="muted small">MP4, MOV, MKV, WEBM, AVI or audio files</span>
+    </label>
+
+    <details class="link-box" id="link-box">
+      <summary>Or paste a link (YouTube, X, Facebook…)</summary>
+      <p class="muted small">The server downloads it for you, much faster than downloading to your phone and uploading. Only use videos you have the right to analyse.</p>
+      <input id="link-url" class="field" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+      <div class="row link-times">
+        <label class="spk-pick">From <input id="link-start" class="field small-field" type="text" inputmode="numeric" placeholder="0:00" maxlength="9"></label>
+        <label class="spk-pick">To <input id="link-end" class="field small-field" type="text" inputmode="numeric" placeholder="end" maxlength="9"></label>
+        <label class="link-audio"><input id="link-audio" type="checkbox"> Audio only (faster; skips face and on-screen checks)</label>
+      </div>
+    </details>
+
+    <div class="row">
+      <div class="seg-control" role="radiogroup" aria-label="Analysis mode">
+        <label><input type="radio" name="mode" value="thorough" checked><span>Thorough</span></label>
+        <label><input type="radio" name="mode" value="fast"><span>Fast</span></label>
+      </div>
+      <label class="spk-pick">Speakers
+        <select id="spk">
+          <option value="0">Detect automatically</option>
+          <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+          <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+        </select>
+      </label>
+      <label class="spk-pick">Language
+        <select id="lang">
+          <option value="ur" selected>Urdu</option>
+          <option value="auto">Detect automatically</option><option value="hi">Hindi</option><option value="pa">Punjabi</option>
+          <option value="sd">Sindhi</option><option value="ps">Pashto</option><option value="en">English</option>
+          <option value="ar">Arabic</option><option value="fa">Persian</option><option value="bn">Bengali</option>
+        </select>
+      </label>
+      <label class="spk-pick">Type of video
+        <select id="genre">
+          <option value="auto" selected>Not sure</option>
+          <option value="commentary">Political commentary / news analysis</option>
+          <option value="speech">Speech / rally</option>
+          <option value="interview">Interview</option>
+          <option value="debate">Debate</option>
+          <option value="sermon">Sermon / religious talk</option>
+          <option value="satire">Satire / comedy</option>
+          <option value="vlog">Vlog / personal video</option>
+        </select>
+      </label>
+      <button id="go" class="btn primary" disabled>Analyze</button>
+    </div>
+    <p class="muted small">Speakers are separated automatically; pick a number if you know it for better accuracy. Language is set to Urdu by default (automatic detection often mistakes Urdu for Hindi); change it for other videos. Thorough runs every category on every segment. Fast screens segments first and runs the detailed checks only where something looks off.</p>
+
+    <details class="text-test">
+      <summary>Test with text instead</summary>
+      <textarea id="text-in" rows="4" placeholder="Paste a few sentences to see how they are scored…"></textarea>
+      <button id="go-text" class="btn">Analyze text</button>
+    </details>
+
+    <div class="open-report">
+      <label class="btn ghost" tabindex="0">Open a saved report
+        <input id="report-file" type="file" accept=".json,application/json" hidden>
+      </label>
+      <span class="muted small">Load a JSON report you downloaded earlier. It opens in the same view without running the analysis again.</span>
+    </div>
+  </section>
+
+  <section id="inbox" class="card" hidden>
+    <div class="inbox-head">
+      <h3>Customer uploads</h3>
+      <div class="inbox-actions">
+        <button id="link-btn" class="btn">Copy upload link</button>
+        <button id="inbox-refresh" class="btn ghost">Refresh</button>
+      </div>
+    </div>
+    <p class="muted small">Files customers sent through your upload page. Analyze uses the mode, language and speaker count they chose. Files are deleted automatically 14 days after upload.</p>
+    <div id="inbox-list"></div>
+  </section>
+
+  <section id="history" class="card" hidden>
+    <h3>Recent analyses</h3>
+    <p class="muted small">Saved on this server while it runs. Download the JSON report to keep one permanently.</p>
+    <div id="history-list"></div>
+    <p class="muted small"><a href="/api/labels/export" id="labels-export" download>Download my flag labels (test data)</a> · every moment you marked Correct or False flag, with the second check's verdict. Save it before Colab stops: saved reports are deleted then.</p>
+  </section>
+
+  <section id="all-shares" class="card" hidden>
+    <div class="inbox-head">
+      <h3>All shared links</h3>
+      <div class="inbox-actions"><button id="all-shares-load" class="btn ghost">Show links</button></div>
+    </div>
+    <p class="muted small">Every customer link you've made, from any session, even after Colab restarts. Change when a link expires, reactivate one that has just expired, or delete it.</p>
+    <div id="all-shares-list" class="sh-list"></div>
+  </section>
+
+  <section id="progress" class="card" hidden>
+    <div class="prog-head"><strong id="stage">Uploading…</strong><span id="pct" class="mono">0%</span></div>
+    <div class="bar"><div id="bar-fill"></div></div>
+    <p class="muted small">The first run downloads the models (about 3 GB), so it takes longer. Later runs start straight away.</p>
+    <div class="prog-acts"><button class="btn ghost" id="stop-job" type="button">Stop analysis</button></div>
+  </section>
+
+  <section id="error" class="card error" hidden></section>
+
+  <section id="results" hidden>
+    <div class="grid top-grid">
+      <div class="card media-card">
+        <div class="player-slot">
+          <div class="player-dock">
+            <video id="player" controls playsinline></video>
+            <button type="button" class="dock-close" aria-label="Close the floating player" title="Close the floating player" hidden>×</button>
+          </div>
+        </div>
+        <button type="button" class="dock-show" hidden>▶ Show player</button>
+        <label id="attach" class="attach" hidden>
+          <span class="muted small">No video loaded with this report.</span>
+          <span class="btn ghost small-btn">Attach the original video</span>
+          <span class="muted small">so the timestamps play.</span>
+          <input id="attach-file" type="file" accept="video/*,audio/*" hidden>
+        </label>
+        <div id="meta" class="meta muted small"></div>
+      </div>
+      <div class="card risk-card">
+        <div class="risk">
+          <div class="risk-num" id="risk-num">0</div>
+          <div><div class="eyebrow">Risk score</div><div id="risk-level" class="pill">none</div></div>
+        </div>
+        <p id="summary"></p>
+        <div id="flags" class="chips"></div>
+        <div class="actions">
+          <button id="pdf" class="btn" title="Transcript + Analysis orders">PDF: full report</button>
+          <button id="pdf-tx" class="btn" title="Transcript and Free try orders: no scores">PDF: transcript</button>
+          <button id="pdf-an" class="btn" title="Analysis orders: scores and flagged moments, no full transcript">PDF: analysis</button>
+          <button id="dl" class="btn">Download JSON report</button>
+          <button id="share-btn" class="btn primary">Share with customer</button>
+          <button id="again" class="btn ghost">Analyze another</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="speakers-wrap" hidden>
+      <h2>Speakers</h2>
+      <p class="muted small">Each voice is analysed separately. Tap a name to rename it.</p>
+      <div id="speakers" class="grid speakers"></div>
+    </div>
+
+    <div id="context" class="card context-card" hidden>
+      <h3>Video and speakers <span class="muted small">context for the second check</span></h3>
+      <p class="muted small">Say what kind of video this is and who is speaking. The second check uses it to tell analysis and reporting from endorsement. It never lowers a score because of who someone is or how well known they are: only the words count.</p>
+      <label class="spk-pick">Type of video
+        <select id="ctx-genre">
+          <option value="auto">Not sure</option>
+          <option value="commentary">Political commentary / news analysis</option>
+          <option value="speech">Speech / rally</option>
+          <option value="interview">Interview</option>
+          <option value="debate">Debate</option>
+          <option value="sermon">Sermon / religious talk</option>
+          <option value="satire">Satire / comedy</option>
+          <option value="vlog">Vlog / personal video</option>
+        </select>
+      </label>
+      <div id="ctx-speakers" class="ctx-speakers"></div>
+      <div class="ctx-actions">
+        <button id="ctx-save" class="btn">Save</button>
+        <button id="ctx-recheck" class="btn primary">Save and re-run second check</button>
+        <span id="ctx-status" class="muted small"></span>
+      </div>
+    </div><!-- /context -->
+
+    <h2>Categories</h2>
+    <p class="muted small">Bar length is the peak score in any segment. Tap a category to see the exact moments that triggered it.</p>
+    <div id="groups" class="grid groups"></div>
+
+    <h2>Emotion &amp; tone</h2>
+    <div class="grid charts">
+      <div class="card"><h3>Fused emotions <span class="muted small">words + voice + face</span></h3><canvas id="c-emotions"></canvas></div>
+      <div class="card"><h3>Sentiment over time</h3><canvas id="c-timeline"></canvas></div>
+      <div class="card"><h3>Detailed emotions <span class="muted small">from words, 28 classes</span></h3><canvas id="c-detailed"></canvas></div>
+      <div class="card"><h3>Delivery</h3><div id="delivery" class="stats"></div></div>
+    </div>
+
+    <div class="tr-head"><h2>Transcript</h2><div id="spk-filter" class="chips"></div></div>
+    <div class="tr-search" role="search">
+      <input id="tr-q" type="search" class="field" placeholder="Search the transcript in English or Urdu…" aria-label="Search the transcript" autocomplete="off">
+      <span id="tr-count" class="muted small" aria-live="polite"></span>
+      <button id="tr-prev" class="btn small-btn" type="button" aria-label="Previous match" hidden>↑</button>
+      <button id="tr-next" class="btn small-btn" type="button" aria-label="Next match" hidden>↓</button>
+    </div>
+    <div id="transcript" class="card transcript"></div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <details>
+    <summary>Models &amp; licences</summary>
+    <ul id="credits" class="muted small"></ul>
+  </details>
+  <p class="muted small">Scores are machine-learning estimates for human review, not verdicts.</p>
+</footer>
+
+<dialog id="share-dlg">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h3>Share with a customer</h3>
+  <p class="muted small">The customer gets a link to a read-only copy of this analysis. They can't see the rest of Spectra, and the link stops working when it expires.</p>
+  <div id="share-setup" class="note" hidden></div>
+  <form id="share-form" class="share-form">
+    <label>Title the customer sees
+      <input id="sh-title" type="text" maxlength="120">
+    </label>
+    <label>Customer name
+      <input id="sh-recipient" type="text" maxlength="80" placeholder="e.g. Ali Khan, ABC News">
+      <span class="muted small">Shown on the report's opening screen and footer as "Prepared for …".</span>
+    </label>
+    <div class="row">
+      <label>Link works for
+        <span class="inline"><input id="sh-n" type="number" min="1" max="366" value="3">
+        <select id="sh-unit"><option value="60">hours</option><option value="1440" selected>days</option></select></span>
+        <span class="muted small">Shorter is safer: a forwarded or leaked link stops working sooner. You can extend it later.</span>
+      </label>
+    </div>
+    <label>What the customer gets
+      <select id="sh-kind">
+        <option value="full">Transcript + Analysis: everything</option>
+        <option value="transcript">Transcript only: no scores (Transcript and Free try orders)</option>
+        <option value="analysis">Analysis only: scores and flagged moments, no full transcript</option>
+      </select>
+    </label>
+    <label class="check"><input id="sh-video" type="checkbox" checked> <span id="sh-video-text">Include the video</span></label>
+    <label class="check"><input id="sh-dl" type="checkbox"> Let the customer download the report (JSON)</label>
+    <button id="sh-create" class="btn primary" type="submit">Create link</button>
+  </form>
+  <div id="sh-progress" class="muted small" hidden></div>
+  <h4>Links for this analysis</h4>
+  <div id="sh-list" class="sh-list"><p class="muted small">None yet.</p></div>
+</dialog>
+
+<dialog id="evidence">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h3 id="ev-title"></h3>
+  <div id="ev-body"></div>
+</dialog>
+</body>
+</html>
