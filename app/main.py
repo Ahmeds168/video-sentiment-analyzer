@@ -237,6 +237,14 @@ def create_app(analyzer_factory=None, share_client=None, job_manager=None) -> Fa
             raise HTTPException(404, "Job not found")
         return job.public(include_result=include_result)
 
+    @app.post("/api/jobs/{job_id}/stop")
+    def stop_job(job_id: str, force: bool = False):
+        """Stop a queued or running analysis (force: shut the GPU worker down if it doesn't stop)."""
+        job = jobs.stop(job_id, force=force)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        return job.public(include_result=False)
+
     @app.get("/api/jobs/{job_id}/media", include_in_schema=False)
     def job_media(job_id: str):
         job = jobs.get(job_id)

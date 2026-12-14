@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .jobs import Job
+from .jobs import STOPPED_MSG, Job
 
 ID_RE = re.compile(r"[0-9a-f]{12}")
 ACTIVE = ("queued", "running")
@@ -64,8 +64,10 @@ class _TextProxy:
 
 
 class RemoteJobManager:
-    def __init__(self, settings, *, states, spawn, call_text, reload=None, commit=None):
-        """states: dict-like shared store (modal.Dict); spawn(spec): start a GPU job;
+    def __init__(self, settings, *, states, spawn, call_text, reload=None, commit=None, cancel=None):
+        """states: dict-like shared store (modal.Dict); spawn(spec): start a GPU job (may return a
+        call handle with .object_id); cancel(call_id, force): cancel that call, force=True also
+        shuts down the worker running it;
         call_text(text, mode): run the text models on the GPU and return the result;
         reload()/commit(): sync the shared volume (no-ops in tests)."""
         self.s = settings
@@ -73,6 +75,7 @@ class RemoteJobManager:
         self._spawn = spawn
         self._reload = reload or (lambda: None)
         self._commit = commit or (lambda: None)
+        self._cancel = cancel
         self.model_lock = threading.Lock()
         self.analyzer = _TextProxy(call_text)
 
@@ -84,7 +87,10 @@ class RemoteJobManager:
                                         source=spec.get("source"))
         self._commit()                 # the worker must see an uploaded file on the volume
         try:
-            self._spawn(spec)
+            call = self._spawn(spec)
+            call_id = getattr(call, "object_id", None)
+            if call_id:
+                self.states[job_id] = {**self.states[job_id], "call_id": call_id}
         except Exception as exc:
             self.states[job_id] = {**self.states[job_id], "status": "error", "stage": "Failed",
                                    "error": f"Couldn't start the GPU worker: {exc}", "finished": time.time()}
@@ -117,6 +123,47 @@ class RemoteJobManager:
         (self.s.results_dir / f"{job_id}.json").write_text(json.dumps(result), encoding="utf-8")
         self._commit()
         return job_id
+
+    # ------------------------------------------------------------------ stopping jobs
+    def _cancel_call(self, st: dict, force: bool) -> None:
+        if self._cancel and st.get("call_id"):
+            try:
+                self._cancel(st["call_id"], force)
+            except Exception as exc:
+                print(f"couldn't cancel {st['call_id']}: {exc}", flush=True)
+
+    def stop(self, job_id: str, force: bool = False) -> Job | None:
+        """Stop a queued or running analysis. Queued: cancelled before the GPU picks it up.
+        Running: the worker stops at its next progress step. force (the dashboard sends it if
+        the worker hasn't stopped after a while): shut the worker down, which always works."""
+        if not isinstance(job_id, str) or not ID_RE.fullmatch(job_id):
+            return None
+        st = self._state(job_id)
+        if st is None or st.get("status") not in ACTIVE:
+            return self.get(job_id)
+        now = time.time()
+        if st.get("status") == "queued" or force:
+            self._cancel_call(st, force=st.get("status") != "queued")
+            self.states[job_id] = {**st, "status": "stopped", "stage": "Stopped", "error": STOPPED_MSG,
+                                   "stop_requested": st.get("stop_requested") or now, "finished": now, "updated": now}
+            self._release_intake(st)
+        else:
+            self.states[job_id] = {**st, "stop_requested": st.get("stop_requested") or now, "stage": "Stopping…"}
+        return self.get(job_id)
+
+    def _release_intake(self, st: dict) -> None:
+        """A stopped customer upload goes back to the inbox, without being retried automatically."""
+        intake_id = (st.get("source") or {}).get("intake")
+        if not intake_id:
+            return
+        try:
+            from .intake import IntakeStore
+            from .share import ShareStore
+            store = IntakeStore(self.s, ShareStore(self.s))
+            if store.enabled:
+                store.mark(intake_id, status="new", job_id=None, auto_attempts=99, auto_error="Stopped by you")
+        except Exception as exc:
+            print("couldn't update the upload after stopping:", exc, flush=True)
 
     # ------------------------------------------------------------------ reading jobs
     def _state(self, job_id: str) -> dict | None:
@@ -161,7 +208,7 @@ class RemoteJobManager:
                    mode=st.get("mode", ""), status=st["status"], progress=float(st.get("progress") or 0),
                    stage=st.get("stage", ""), error=st.get("error"), result=result,
                    created=float(st.get("created") or time.time()), finished=st.get("finished"),
-                   source=st.get("source"))
+                   source=st.get("source"), stop_requested=st.get("stop_requested"))
 
     def recent(self, limit: int = 30) -> list[dict]:
         self._reload()

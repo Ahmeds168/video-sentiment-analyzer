@@ -11,6 +11,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+STOPPED_MSG = "Stopped by you. Nothing was saved; start it again whenever you like."
+
+
+class JobStopped(Exception):
+    """Raised from the progress callback when someone pressed Stop."""
+
 
 @dataclass
 class Job:
@@ -20,7 +26,7 @@ class Job:
     mode: str
     num_speakers: int | None = None
     language: str | None = None
-    status: str = "queued"          # queued | running | done | error
+    status: str = "queued"          # queued | running | done | error | stopped
     progress: float = 0.0
     stage: str = "Waiting in queue"
     error: str | None = None
@@ -31,12 +37,13 @@ class Job:
     source: dict | None = None                                # e.g. {"intake": id} for a customer upload
     genre: str | None = None                                  # type of video, context for the second check
     report: dict | None = field(default=None, repr=False)     # set for a "re-run the second check" job
+    stop_requested: float | None = None                       # when Stop was pressed
 
     def public(self, include_result: bool = True) -> dict:
         d = {"id": self.id, "filename": self.filename, "mode": self.mode, "num_speakers": self.num_speakers,
              "status": self.status,
              "progress": round(self.progress, 3), "stage": self.stage, "error": self.error,
-             "created": self.created, "finished": self.finished}
+             "created": self.created, "finished": self.finished, "stopping": bool(self.stop_requested)}
         if include_result and self.result is not None:
             d["result"] = self.result
         return d
@@ -138,10 +145,31 @@ class JobManager:
                           stage="Done", result=result)
         return job
 
+    def stop(self, job_id: str, force: bool = False) -> Job | None:
+        """Stop a queued or running analysis. A running one stops at its next progress step
+        (within seconds); a queued one never starts."""
+        job = self.get(job_id)
+        if job is None or job.status not in ("queued", "running"):
+            return job
+        job.stop_requested = job.stop_requested or time.time()
+        if job.status == "queued":
+            self._mark_stopped(job)
+        else:
+            job.stage = "Stopping…"
+        return job
+
+    def _mark_stopped(self, job: Job) -> None:
+        job.status, job.stage, job.error, job.finished = "stopped", "Stopped", STOPPED_MSG, time.time()
+        print(f"[job {job.id}] stopped", flush=True)
+
     def _run(self, job: Job) -> None:
         last = {"stage": None}
+        if job.stop_requested:          # stopped while it waited in the queue
+            return
 
         def progress(frac: float, stage: str) -> None:
+            if job.stop_requested:
+                raise JobStopped()
             job.progress = max(job.progress, min(1.0, frac))
             job.stage = stage
             base = stage.split(" · ")[0]   # don't log every percentage tick
@@ -174,6 +202,8 @@ class JobManager:
             job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
             print(f"[job {job.id}] done in {result['meta'].get('processing_seconds', '?')}s", flush=True)
         except Exception as exc:  # report the failure to the UI instead of dying silently
+            if job.stop_requested:          # Stop pressed (a download may wrap our signal in its own error)
+                return self._mark_stopped(job)
             traceback.print_exc()
             job.status, job.error, job.stage = "error", str(exc), "Failed"
         finally:
@@ -193,6 +223,9 @@ class JobManager:
             job.result, job.status, job.progress, job.stage = result, "done", 1.0, "Done"
             job.report = {}            # free the copy; keeps it out of Recent analyses
         except Exception as exc:
+            if job.stop_requested:
+                job.report = {}
+                return self._mark_stopped(job)
             traceback.print_exc()
             job.status, job.error, job.stage = "error", str(exc), "Failed"
         finally:

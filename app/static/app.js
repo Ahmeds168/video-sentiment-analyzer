@@ -19,10 +19,29 @@ try { const saved = localStorage.getItem("spectra-lang"); if (saved && $("#lang"
 $("#lang").addEventListener("change", () => { try { localStorage.setItem("spectra-lang", $("#lang").value); } catch {} });
 function show(id) {
   ["#upload", "#progress", "#error", "#results"].forEach((s) => ($(s).hidden = s !== id));
+  if (id !== "#progress") resetStop();
   $("#history").hidden = id !== "#upload" || !$("#history-list").children.length;
   $("#inbox").hidden = id !== "#upload" || !intakeOn;
   $("#all-shares").hidden = id !== "#upload" || !sharesOn;
 }
+// ---- Stop button: cancels an upload, or stops a queued/running analysis on the server
+let uploadXhr = null, stopAt = 0, forced = false;
+function resetStop() {
+  stopAt = 0; forced = false;
+  const b = $("#stop-job"); b.hidden = false; b.disabled = false; b.textContent = "Stop analysis";
+}
+$("#stop-job").addEventListener("click", async () => {
+  if (uploadXhr) { uploadXhr.abort(); uploadXhr = null; return goHome(); }   // nothing has started yet
+  if (!currentJob || stopAt) return;
+  if (!confirm("Stop this analysis? The work done so far is thrown away and nothing is saved.")) return;
+  const b = $("#stop-job"); b.disabled = true; b.textContent = "Stopping…";
+  stopAt = Date.now();
+  try {
+    const r = await fetch(`/api/jobs/${currentJob}/stop`, { method: "POST" });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    $("#stage").textContent = "Stopping…";
+  } catch (e) { stopAt = 0; b.disabled = false; b.textContent = "Stop analysis"; alert("Couldn't stop it: " + e.message); }
+});
 function setProgress(f, stage) { $("#bar-fill").style.width = pct(f); $("#pct").textContent = pct(f); $("#stage").textContent = stage; }
 function fail(msg, title = "Analysis failed.") {
   show("#error");
@@ -52,16 +71,17 @@ $("#go").addEventListener("click", () => {
   if (!file) return;
   show("#progress"); setProgress(0, "Uploading…");
   const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value); fd.append("language", $("#lang").value); fd.append("genre", $("#genre").value);
-  const xhr = new XMLHttpRequest();
+  const xhr = new XMLHttpRequest(); uploadXhr = xhr;
   xhr.open("POST", "/api/analyze");
   xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(0.05 * e.loaded / e.total, `Uploading… ${pct(e.loaded / e.total)}`);
   xhr.onload = () => {
+    uploadXhr = null;
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
     if (xhr.status >= 300) return fail(data.detail || xhr.statusText);
     mediaUrl = URL.createObjectURL(file);
     poll(data.job_id);
   };
-  xhr.onerror = () => fail("Network error while uploading.");
+  xhr.onerror = () => { uploadXhr = null; fail("Network error while uploading."); };
   xhr.send(fd);
 });
 
@@ -78,13 +98,21 @@ async function poll(id) {
       return render(j.result);
     }
     if (j.status === "error") return fail(j.error);
+    if (j.status === "stopped") return fail(j.error || "Stopped.", "Analysis stopped.");
+    if (j.stopping && !stopAt) { stopAt = Date.now(); $("#stop-job").disabled = true; $("#stop-job").textContent = "Stopping…"; }
+    if (stopAt && !forced && Date.now() - stopAt > 45000) {
+      // the current step hasn't let go after 45 s: shut the GPU worker down instead
+      forced = true;
+      fetch(`/api/jobs/${id}/stop?force=true`, { method: "POST" }).catch(() => {});
+      $("#stage").textContent = "Still stopping: shutting the worker down…";
+    }
     setTimeout(() => poll(id), 1500);
   } catch (e) { setTimeout(() => poll(id), 3000); }
 }
 
 $("#go-text").addEventListener("click", async () => {
   const text = $("#text-in").value.trim(); if (!text) return;
-  show("#progress"); setProgress(0.3, "Running text models…");
+  show("#progress"); $("#stop-job").hidden = true; setProgress(0.3, "Running text models…");
   try {
     const r = await fetch("/api/analyze-text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, mode: mode() }) });
     const j = await r.json(); if (!r.ok) return fail(j.detail || r.statusText);
@@ -178,7 +206,8 @@ async function loadHistory() {
     $("#history-list").innerHTML = jobs.map((j) => {
       const when = j.created ? new Date(j.created * 1000).toLocaleString() : "";
       const right = j.status === "done" ? `<span class="pill ${esc(j.risk_level || "none")}">${j.risk_score ?? "–"}</span>`
-        : j.status === "error" ? `<span class="muted small">failed</span>` : `<span class="muted small">${pct(j.progress || 0)}</span>`;
+        : j.status === "error" ? `<span class="muted small">failed</span>`
+        : j.status === "stopped" ? `<span class="muted small">stopped</span>` : `<span class="muted small">${pct(j.progress || 0)}</span>`;
       const kind = j.source === "text" ? "Text" : j.duration ? fmt(j.duration) : "";
       return `<button class="hist" data-id="${esc(j.id)}"><span class="hist-main"><span class="name">${esc(j.filename || j.id)}</span><span class="muted small hist-when">${esc(when)}${kind ? " · " + esc(kind) : ""}</span></span>${right}</button>`;
     }).join("");
@@ -401,9 +430,10 @@ async function loadInbox() {
       const state = !u.job_id ? `<span class="pill low">new</span>`
         : u.job_status === "done" ? `<span class="pill none">analysed</span>`
         : u.job_status === "error" ? `<span class="pill high">failed</span>`
+        : u.job_status === "stopped" ? `<span class="pill none">stopped</span>`
         : u.job_status ? `<span class="pill medium">analysing</span>` : `<span class="pill none">analysed earlier</span>`;
       const who = [u.contact?.name, u.contact?.organisation].filter(Boolean).map(esc).join(", ");
-      const canOpen = u.job_id && u.job_status && u.job_status !== "error";
+      const canOpen = u.job_id && u.job_status && !["error", "stopped"].includes(u.job_status);
       return `<div class="inbox-item" data-id="${esc(u.id)}" data-job="${esc(u.job_id || "")}">
         <div class="top"><span><b>${esc(u.client || "Customer")}</b> · <span class="file">${esc(u.filename)}</span></span>${state}</div>
         <div class="muted small">${mb(u.size || 0)} · uploaded ${u.uploaded_at ? fmtDate(u.uploaded_at) : ""} · ${esc(LANG_NAMES[u.language] || u.language || "")}${u.mode ? ` · ${esc(u.mode)}` : ""}${u.speakers ? ` · ${u.speakers} speakers` : ""}${u.genre && u.genre !== "auto" ? ` · ${esc(GENRE_NAMES[u.genre] || u.genre)}` : ""}${who ? ` · ${who}` : ""}${u.contact?.email ? ` · <a href="mailto:${esc(u.contact.email)}">${esc(u.contact.email)}</a>` : ""}${u.contact?.order ? ` · <b>order ${esc(u.contact.order)}</b>` : ""}</div>

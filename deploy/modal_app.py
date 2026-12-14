@@ -106,7 +106,9 @@ def _manager(settings):
     worker = Worker()
     return RemoteJobManager(settings, states=states, spawn=lambda spec: worker.run.spawn(spec),
                             call_text=lambda text, mode: worker.analyze_text.remote(text, mode),
-                            reload=volume.reload, commit=volume.commit)
+                            reload=volume.reload, commit=volume.commit,
+                            cancel=lambda call_id, force: modal.FunctionCall.from_id(call_id).cancel(
+                                terminate_containers=force))
 
 
 @app.function(volumes={DATA: volume}, secrets=[secret], cpu=1, memory=2048, timeout=600,

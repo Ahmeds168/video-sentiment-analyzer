@@ -246,3 +246,4 @@ details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted);
 .link-box .small-field { width: 6.5em; margin-top: 0; }
 .link-box { margin-bottom: 12px; }
 .link-box .link-audio { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; white-space: normal; flex-basis: 100%; }
+.prog-acts { display: flex; justify-content: flex-end; margin-top: 10px; }

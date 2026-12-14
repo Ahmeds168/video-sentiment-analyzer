@@ -35,10 +35,24 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
             ntfy_topic: str | None = None) -> dict | None:
     """Run one analysis or second check, keeping the shared job state up to date.
     Returns the report, or None if it failed (the error is in the job state)."""
+    from .jobs import STOPPED_MSG, JobStopped
     job_id = spec["job_id"]
-    last = {"stage": None}
+    last = {"stage": None, "checked": 0.0, "stop": False}
+
+    def stop_pressed() -> bool:
+        """Read the shared state at most every 3 seconds (each read is a network call)."""
+        if not last["stop"] and time.time() - last["checked"] >= 3:
+            last["checked"] = time.time()
+            try:
+                st = states.get(job_id) or {}
+                last["stop"] = bool(st.get("stop_requested")) or st.get("status") == "stopped"
+            except Exception:
+                pass
+        return last["stop"]
 
     def progress(frac: float, stage: str) -> None:
+        if stop_pressed():
+            raise JobStopped()
         frac = max(0.0, min(1.0, float(frac)))
         base = stage.split(" · ")[0]
         if base != last["stage"] or frac - last.get("frac", 0) >= 0.02:
@@ -46,6 +60,9 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
             _update(states, job_id, status="running", progress=frac, stage=stage)
             print(f"[job {job_id}] {frac * 100:5.1f}%  {base}", flush=True)
 
+    if stop_pressed():                 # stopped while it waited for the GPU
+        print(f"[job {job_id}] stopped before it started", flush=True)
+        return None
     _update(states, job_id, status="running", stage="Loading models")
     try:
         if spec["kind"] == "reverify":
@@ -92,6 +109,17 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
                f"An analysis finished ({o.get('risk_level') or '?'} risk). Open the dashboard to review it.")
         return result
     except Exception as exc:
+        last["checked"] = 0.0
+        if isinstance(exc, JobStopped) or stop_pressed():     # Stop pressed (a download may wrap it)
+            print(f"[job {job_id}] stopped", flush=True)
+            _update(states, job_id, status="stopped", stage="Stopped", error=STOPPED_MSG, finished=time.time())
+            if spec.get("intake_id") and intake is not None:
+                try:   # back to the inbox, but not retried automatically
+                    intake.mark(spec["intake_id"], status="new", job_id=None, auto_attempts=99,
+                                auto_error="Stopped by you")
+                except Exception:
+                    pass
+            return None
         traceback.print_exc()
         _update(states, job_id, status="error", stage="Failed", error=str(exc), finished=time.time())
         if spec.get("intake_id") and intake is not None:
