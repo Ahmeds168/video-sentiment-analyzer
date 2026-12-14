@@ -57,3 +57,5 @@
 .who-grid h3 { font-size: 15px; margin: 0 0 6px; }
 .who-grid p { margin: 0; color: var(--muted); line-height: 1.5; }
 @media (max-width: 560px) { .who-grid { grid-template-columns: 1fr; } .card.info h2 { font-size: 20px; } }
+.ad-video { display: block; width: 100%; max-width: 360px; aspect-ratio: 9 / 16; margin: 14px auto 10px; border-radius: 16px; background: #0f0e1a; }
+#in-action p.small { text-align: center; }
