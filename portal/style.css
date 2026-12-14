@@ -35,6 +35,8 @@ body[data-readonly="1"] .spk-name { cursor: default; }
   body[data-readonly="1"]::after { content: "Printing this report is not permitted."; display: block; padding: 40px; font: 16px sans-serif; }
 }
 .top { border-bottom: 1px solid var(--border); background: var(--surface); }
+header.top { position: sticky; top: 0; z-index: 30; }   /* the menu stays on screen while scrolling */
+html { scroll-padding-top: 72px; }                    /* jumps to #upload etc. land below the menu */
 .top-inner { display: flex; justify-content: space-between; align-items: center; height: 56px; }
 .brand { font-weight: 700; display: flex; align-items: center; gap: 10px; }
 .logo { width: 22px; height: 22px; border-radius: 6px; background: conic-gradient(from 200deg, #4f46e5, #d4313d, #e3a32c, #1f9d6b, #4f46e5); }
@@ -247,3 +249,27 @@ details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted);
 .link-box { margin-bottom: 12px; }
 .link-box .link-audio { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; white-space: normal; flex-basis: 100%; }
 .prog-acts { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+/* Floating player: once the player scrolls out of view it follows the reader (bottom right on wide
+   screens, a strip along the bottom on phones), so tapping a time in the transcript or a flag still
+   shows the moment. × closes it until the next time is tapped; "Show player" brings it back. */
+.player-dock { position: relative; }
+.player-dock.docked { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(380px, calc(100vw - 32px));
+  padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 10px 32px rgba(0,0,0,.22); }
+.player-dock.docked video { display: block; max-height: 32vh; }
+.player-dock.docked video.audio-only { height: 54px; }
+.dock-close { position: absolute; top: -12px; right: -12px; width: 30px; height: 30px; border-radius: 50%; padding: 0;
+  display: grid; place-items: center; font: 600 18px/1 Inter, system-ui, sans-serif; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); cursor: pointer; }
+.dock-show { position: fixed; right: 16px; bottom: 16px; z-index: 40; font: inherit; font-size: 14px; font-weight: 600;
+  padding: 8px 14px; border-radius: 99px; border: 1px solid transparent; background: var(--accent); color: var(--accent-ink);
+  box-shadow: 0 6px 20px rgba(0,0,0,.2); cursor: pointer; }
+.dock-close:focus-visible, .dock-show:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .player-dock.docked { left: 0; right: 0; bottom: 0; width: auto; border-width: 1px 0 0; border-radius: 14px 14px 0 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  .player-dock.docked video { max-height: min(24vh, 190px); }   /* small enough to read the page above it */
+  .player-dock.docked .dock-close { top: -15px; right: 10px; }
+  .dock-show { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+@media print { .player-dock.docked { position: static; box-shadow: none; } .dock-show, .dock-close { display: none !important; } }
