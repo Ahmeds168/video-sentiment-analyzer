@@ -25,7 +25,7 @@ jobs:
       - name: Stop the container
         run: |
           [[ "$CONTAINER" =~ ^ta-[A-Za-z0-9]+$ ]] || { echo "bad container id"; exit 1; }
-          modal container stop "$CONTAINER" || true
+          modal container stop --yes "$CONTAINER"
       - name: Mark the job as failed
         run: |
           python3 - <<'PY'
@@ -35,6 +35,6 @@ jobs:
           d = modal.Dict.from_name("spectra-jobs")
           st = d.get(job) or {"id": job}
           d[job] = {**st, "status": "error", "stage": "Stopped",
-                    "error": "Stopped by hand (it was stuck). Run it again.", "finished": time.time(), "updated": time.time()}
+                    "error": "Stopped by hand (it was stuck). Modal requeues it on a new worker; if it does not restart, run it again.", "finished": time.time(), "updated": time.time()}
           print("marked", job, "as stopped")
           PY
