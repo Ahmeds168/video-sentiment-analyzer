@@ -31,6 +31,17 @@
       <span class="muted small">MP4, MOV, MKV, WEBM, AVI or audio files</span>
     </label>
 
+    <details class="link-box" id="link-box">
+      <summary>Or paste a link (YouTube, X, Facebook…)</summary>
+      <p class="muted small">The server downloads it for you, much faster than downloading to your phone and uploading. Only use videos you have the right to analyse.</p>
+      <input id="link-url" class="field" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+      <div class="row link-times">
+        <label class="spk-pick">From <input id="link-start" class="field small-field" type="text" inputmode="numeric" placeholder="0:00" maxlength="9"></label>
+        <label class="spk-pick">To <input id="link-end" class="field small-field" type="text" inputmode="numeric" placeholder="end" maxlength="9"></label>
+        <label class="link-audio"><input id="link-audio" type="checkbox"> Audio only (faster; skips face and on-screen checks)</label>
+      </div>
+    </details>
+
     <div class="row">
       <div class="seg-control" role="radiogroup" aria-label="Analysis mode">
         <label><input type="radio" name="mode" value="thorough" checked><span>Thorough</span></label>

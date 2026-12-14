@@ -5,6 +5,7 @@ import base64
 import json
 import secrets
 import uuid
+from urllib.parse import urlparse
 from pathlib import Path
 from typing import Literal
 
@@ -21,6 +22,18 @@ from .intake import CODE_RE as INTAKE_CODE_RE, IntakeStore
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
                ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
 STATIC = Path(__file__).parent / "static"
+
+
+class LinkIn(BaseModel):
+    """A video to analyse from a link (YouTube, X, ...); start/end like 1:30 to fetch only part of it."""
+    url: str = Field(..., max_length=2000)
+    mode: str = "thorough"
+    num_speakers: int = 0
+    language: str = "auto"
+    genre: str = "auto"
+    start: str | None = Field(None, max_length=12)
+    end: str | None = Field(None, max_length=12)
+    audio_only: bool = False
 
 
 class TextIn(BaseModel):
@@ -163,6 +176,41 @@ def create_app(analyzer_factory=None, share_client=None, job_manager=None) -> Fa
                 out.write(chunk)
         job = jobs.submit(dest, file.filename or dest.name, mode, num_speakers or None,
                           None if language == "auto" else language, genre=None if genre == "auto" else genre)
+        return {"job_id": job.id, "status": job.status}
+
+    @app.post("/api/analyze-url")
+    def analyze_url(body: LinkIn):
+        """Analyse a video from a link: the server downloads it (only the start–end part if given)."""
+        from .fetch_url import LinkError, check_range, check_url, download
+        from .pipeline.transcribe import LANGUAGES
+        from .pipeline.verify import GENRES
+        if body.mode not in ("thorough", "fast"):
+            raise HTTPException(400, "mode must be 'thorough' or 'fast'")
+        if not 0 <= body.num_speakers <= 20:
+            raise HTTPException(400, "num_speakers must be between 0 (auto) and 20")
+        if body.language != "auto" and body.language not in LANGUAGES:
+            raise HTTPException(400, f"language must be auto or one of {', '.join(LANGUAGES)}")
+        if body.genre not in GENRES:
+            raise HTTPException(400, f"genre must be one of {', '.join(GENRES)}")
+        try:
+            url = check_url(body.url)
+            start, end = check_range(body.start, body.end)
+        except LinkError as exc:
+            raise HTTPException(400, str(exc))
+        host = (urlparse(url).hostname or "link").removeprefix("www.")
+        link = {"url": url, "start": start, "end": end, "audio_only": body.audio_only}
+
+        def fetch(progress=None):
+            try:
+                return download(url, settings.upload_dir, start=start, end=end, audio_only=body.audio_only,
+                                max_mb=settings.max_upload_mb, progress=progress)
+            except LinkError as exc:
+                raise RuntimeError(str(exc)) from None
+        fetch.wants_progress = True
+        fetch.stage = "Downloading from the link"
+        job = jobs.submit(None, f"Link from {host}", body.mode, body.num_speakers or None,
+                          None if body.language == "auto" else body.language, fetch=fetch,
+                          source={"link": link}, genre=None if body.genre == "auto" else body.genre)
         return {"job_id": job.id, "status": job.status}
 
     @app.get("/api/jobs")

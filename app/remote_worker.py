@@ -58,7 +58,16 @@ def run_job(spec: dict, *, analyzer, settings, states, intake=None, commit=lambd
                     result_id=orig or job_id)
             return result
 
-        if spec.get("intake_id"):
+        if spec.get("link"):
+            from .fetch_url import download
+            link = spec["link"]
+            _update(states, job_id, stage="Downloading from the link")
+            path, title = download(link["url"], settings.upload_dir, start=link.get("start"), end=link.get("end"),
+                                   audio_only=bool(link.get("audio_only")), max_mb=settings.max_upload_mb,
+                                   progress=progress)
+            spec["filename"] = title
+            _update(states, job_id, filename=title)
+        elif spec.get("intake_id"):
             if intake is None:
                 raise RuntimeError("Customer uploads need the R2 settings on the worker")
             _update(states, job_id, stage="Downloading the customer's file")

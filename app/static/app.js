@@ -30,7 +30,23 @@ function fail(msg, title = "Analysis failed.") {
   $("#err-back").addEventListener("click", goHome);
 }
 
+const linkUrl = () => $("#link-url").value.trim();
+$("#link-url").addEventListener("input", () => { $("#go").disabled = !file && !linkUrl(); });
+async function analyzeLink() {
+  show("#progress"); setProgress(0, "Sending the link…");
+  try {
+    const r = await fetch("/api/analyze-url", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: linkUrl(), mode: mode(), num_speakers: +$("#spk").value, language: $("#lang").value,
+        genre: $("#genre").value, start: $("#link-start").value.trim() || null, end: $("#link-end").value.trim() || null,
+        audio_only: $("#link-audio").checked }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return fail(j.detail || r.statusText, "Couldn't use that link.");
+    mediaUrl = null; poll(j.job_id);
+  } catch (e) { fail(e.message); }
+}
+
 $("#go").addEventListener("click", () => {
+  if (!file && linkUrl()) return analyzeLink();
   if (!file) return;
   show("#progress"); setProgress(0, "Uploading…");
   const fd = new FormData(); fd.append("file", file); fd.append("mode", mode()); fd.append("num_speakers", $("#spk").value); fd.append("language", $("#lang").value); fd.append("genre", $("#genre").value);
@@ -110,6 +126,7 @@ function goHome() {
   history.replaceState(null, "", location.pathname);
   report = null; file = null; currentJob = null; input.value = "";
   $("#drop-text").innerHTML = "<strong>Choose a video</strong> or drag it here"; $("#go").disabled = true;
+  ["#link-url", "#link-start", "#link-end"].forEach((s) => ($(s).value = "")); $("#link-audio").checked = false;
   const p = $("#player"); p.pause(); p.removeAttribute("src"); p.load();
   if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
   mediaUrl = null; $(".media-card").hidden = false;

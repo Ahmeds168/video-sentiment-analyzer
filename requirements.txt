@@ -34,3 +34,7 @@ reportlab>=4.0
 # Second check of flagged passages (language model in 4-bit on the GPU)
 accelerate>=0.30
 bitsandbytes>=0.43; platform_system == "Linux"
+
+# Analyse from a link (YouTube, X, ...): yt-dlp, plus Deno, which yt-dlp needs to read YouTube pages
+yt-dlp[default]>=2026.12
+deno>=2.0

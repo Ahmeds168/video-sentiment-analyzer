@@ -154,9 +154,12 @@ class JobManager:
             return self._run_reverify(job, progress)
         try:
             if job.fetch is not None:
-                job.stage = "Downloading the customer's file"
-                print(f"[job {job.id}] downloading customer upload", flush=True)
-                job.path = Path(job.fetch())
+                job.stage = getattr(job.fetch, "stage", "Downloading the customer's file")
+                print(f"[job {job.id}] {job.stage.lower()}", flush=True)
+                got = job.fetch(progress) if getattr(job.fetch, "wants_progress", False) else job.fetch()
+                if isinstance(got, tuple):          # (path, title) from a link
+                    got, job.filename = got
+                job.path = Path(got)
                 job.progress = 0.02
             job.stage = "Loading models (first run downloads them)"
             with self.model_lock:

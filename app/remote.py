@@ -94,7 +94,9 @@ class RemoteJobManager:
                language: str | None = None, fetch=None, source: dict | None = None, genre: str | None = None) -> Job:
         spec = {"kind": "analyze", "filename": filename, "mode": mode, "num_speakers": num_speakers,
                 "language": language, "genre": genre, "source": source}
-        if source and source.get("intake"):
+        if source and source.get("link"):
+            spec["link"] = source["link"]            # the worker downloads it from the site itself
+        elif source and source.get("intake"):
             spec["intake_id"] = source["intake"]     # the worker downloads it from R2 itself
         elif path is not None:
             spec["path"] = str(path)

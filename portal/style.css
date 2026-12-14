@@ -237,3 +237,12 @@ details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted);
 /* Keep long dropdowns (e.g. "Type of video") inside narrow phone screens */
 .spk-pick { max-width: 100%; min-width: 0; }
 .spk-pick select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+/* Analyse from a link */
+.link-box { margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+.link-box summary { cursor: pointer; font-weight: 600; }
+.link-box .field { width: 100%; margin-top: 8px; }
+.link-box .link-times { margin-top: 8px; flex-wrap: wrap; }
+.link-box .small-field { width: 6.5em; margin-top: 0; }
+.link-box { margin-bottom: 12px; }
+.link-box .link-audio { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; white-space: normal; flex-basis: 100%; }

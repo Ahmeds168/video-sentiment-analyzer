@@ -402,6 +402,21 @@ The first job after deploying downloads the models (about 15 GB, 10–15 minutes
 upload through the upload website: very large files sent straight to the dashboard can time out.
 To stop all spending, open the app in Modal and press *Stop*. Colab and Kaggle keep working as before.
 
+## Analyse from a link
+
+In the dashboard, open **Or paste a link** under the upload box and paste a YouTube, X, Facebook,
+Instagram, TikTok, Dailymotion, Vimeo, SoundCloud, Twitch or Rumble link. The analysis server
+downloads it with [yt-dlp](https://github.com/yt-dlp/yt-dlp), far faster than downloading it to a
+phone and uploading it again. Optional **From / To** times (`1:30`, `1:02:03`) fetch only that part;
+**Audio only** is quicker still (it skips the face and on-screen checks). Video is fetched at up to 720p.
+Only links to those sites are accepted, so the box can't be used to make the server fetch other addresses.
+Use it only for videos you have the right to analyse; downloading may be against a site's terms.
+
+If YouTube refuses the server ("Sign in to confirm you're not a bot"), export your YouTube cookies
+as a `cookies.txt` file (Netscape format, e.g. with a "Get cookies.txt" browser extension, ideally
+from a spare Google account) and store its text as the secret `VSA_YTDLP_COOKIES` (GitHub secret
+`VSA_YTDLP_COOKIES` or `YTDLP_COOKIES` for Modal; a Colab secret mapped to that variable otherwise).
+
 ## Always-on free hosting (Oracle Cloud)
 
 Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no

@@ -89,6 +89,7 @@ jobs:
           VSA_ENABLE_VERIFY: ${{ secrets.VSA_ENABLE_VERIFY }}
           VSA_NTFY_TOPIC: ${{ secrets.VSA_NTFY_TOPIC }}
           VSA_AUTO_ANALYZE: ${{ secrets.VSA_AUTO_ANALYZE }}
+          VSA_YTDLP_COOKIES: ${{ secrets.VSA_YTDLP_COOKIES || secrets.YTDLP_COOKIES }}
           # the same settings under their Colab names also work
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -107,7 +108,7 @@ jobs:
           import json, os, sys
           keys = ["VSA_PASSWORD", "HF_TOKEN", "VSA_R2_ACCOUNT_ID", "VSA_R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY",
                   "VSA_R2_BUCKET", "VSA_SHARE_BASE_URL", "VSA_PORTAL_URL", "VSA_LICENSE_PROFILE", "VSA_ENABLE_VERIFY",
-                  "VSA_NTFY_TOPIC", "VSA_AUTO_ANALYZE"]
+                  "VSA_NTFY_TOPIC", "VSA_AUTO_ANALYZE", "VSA_YTDLP_COOKIES"]
           colab = {"VSA_PASSWORD": "APP_PASSWORD", "VSA_R2_ACCOUNT_ID": "R2_ACCOUNT_ID",
                    "VSA_R2_ACCESS_KEY_ID": "R2_ACCESS_KEY_ID", "VSA_R2_SECRET_ACCESS_KEY": "R2_SECRET_ACCESS_KEY",
                    "VSA_R2_BUCKET": "R2_BUCKET", "VSA_SHARE_BASE_URL": "SHARE_BASE_URL", "VSA_PORTAL_URL": "PORTAL_URL",
