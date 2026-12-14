@@ -28,7 +28,11 @@ PY_SITE = "/usr/local/lib/python3.11/site-packages"
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libglib2.0-0", "libsndfile1")
-    .pip_install("torch>=2.4", "torchaudio>=2.4")                      # CUDA 12 build with cuDNN 9
+    # PyTorch's CUDA 12.6 build: it brings cuBLAS 12 and cuDNN 9, which faster-whisper (CTranslate2)
+    # needs. The default PyPI build moved to a newer CUDA, so Whisper couldn't find libcublas.so.12
+    # and fell back to the CPU.
+    .pip_install("torch>=2.4", "torchaudio>=2.4", index_url="https://download.pytorch.org/whl/cu126")
+    .pip_install("nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10")
     .pip_install_from_requirements(str(ROOT / "requirements.txt"))
     .env({
         "VSA_DATA_DIR": DATA,
@@ -73,6 +77,12 @@ def _intake(settings):
 class Worker:
     @modal.enter()
     def load(self):
+        import ctypes
+        for lib in ("libcublas.so.12", "libcudnn.so.9"):
+            try:
+                ctypes.CDLL(lib)
+            except OSError as exc:
+                print(f"WARNING: {lib} not loadable ({exc}); Whisper would fall back to the slow CPU path", flush=True)
         self.settings = _setup()
         from app.config import load_taxonomy
         from app.pipeline.analyzer import VideoAnalyzer
