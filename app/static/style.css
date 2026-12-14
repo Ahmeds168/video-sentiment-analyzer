@@ -268,7 +268,7 @@ details.cleared summary { cursor: pointer; font-size: 13px; color: var(--muted);
 @media (max-width: 560px) {
   .player-dock.docked { left: 0; right: 0; bottom: 0; width: auto; border-width: 1px 0 0; border-radius: 14px 14px 0 0;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
-  .player-dock.docked video { max-height: 28vh; }
+  .player-dock.docked video { max-height: min(24vh, 190px); }   /* small enough to read the page above it */
   .player-dock.docked .dock-close { top: -15px; right: 10px; }
   .dock-show { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
