@@ -442,6 +442,11 @@ as a `cookies.txt` file (Netscape format, e.g. with a "Get cookies.txt" browser 
 from a spare Google account) and store its text as the secret `VSA_YTDLP_COOKIES` (GitHub secret
 `VSA_YTDLP_COOKIES` or `YTDLP_COOKIES` for Modal; a Colab secret mapped to that variable otherwise).
 
+Unless **Audio only** is ticked, a link is fetched with its video. Signed in with cookies, YouTube sometimes
+sends the server the sound but no picture; Spectra then asks YouTube's TV and Safari players as well, and if
+there is still no picture it analyses the sound and adds "(audio only: the site didn't send the video)" to the
+title, so the report never pretends to be a video. Lines starting `[yt-dlp]` in the Modal logs say why.
+
 ## Always-on free hosting (Oracle Cloud)
 
 Oracle's *Always Free* Ampere A1 VM (2 CPUs, 12 GB RAM) runs Spectra 24/7 at no

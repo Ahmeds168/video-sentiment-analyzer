@@ -85,6 +85,63 @@ def test_download_options(tmp_path, fake_ytdlp, monkeypatch):
     assert "height<=720" in fake_ytdlp.calls[1]["format"] and "download_ranges" not in fake_ytdlp.calls[1]
 
 
+def test_video_is_required_unless_audio_only(tmp_path, fake_ytdlp):
+    """A link imports with its picture: YouTube links ask the players that send video to a signed-in
+    account, and the format never ends with a bare 'b' that quietly settles for the sound alone."""
+    path, title = fetch_url.download("https://www.youtube.com/watch?v=abc", tmp_path)
+    opts = fake_ytdlp.calls[0]
+    assert opts["format"] == fetch_url.VIDEO_FORMAT and not opts.get("postprocessors")
+    assert not opts["format"].endswith("/b") and "height<=720" in opts["format"]
+    assert opts["extractor_args"]["youtube"]["player_client"][0] == "default"
+    assert "web_safari" in opts["extractor_args"]["youtube"]["player_client"]
+    assert title == "Famous podcast episode" and path.suffix == ".mp4"
+    fetch_url.download("https://x.com/a/status/1", tmp_path)                  # other sites: no YouTube settings
+    assert "extractor_args" not in fake_ytdlp.calls[1] and fake_ytdlp.calls[1]["format"] == fetch_url.VIDEO_FORMAT
+    fetch_url.download("https://soundcloud.com/a/b", tmp_path)                # sound-only site
+    assert fake_ytdlp.calls[2]["format"] == fetch_url.AUDIO_FORMAT
+
+
+def test_video_format_never_picks_sound_alone():
+    """The real yt-dlp selector on made-up format lists (no network)."""
+    import yt_dlp
+    ydl = yt_dlp.YoutubeDL({"quiet": True})
+    sel = ydl.build_format_selector(fetch_url.VIDEO_FORMAT)
+    audio = [{"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160, "url": "x", "protocol": "https"}]
+    dash = [{"format_id": f, "ext": "mp4", "vcodec": "avc1", "acodec": "none", "height": h, "url": "x", "protocol": "https"}
+            for f, h in (("136", 720), ("137", 1080))]
+    hls = [{"format_id": "hls-720", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a", "height": 720, "url": "x",
+            "protocol": "m3u8_native"}]
+    pick = lambda formats: [f["format_id"] for f in ydl._select_formats(formats, sel)]  # noqa: E731
+    assert pick(audio) == []                       # YouTube sent no picture: fail, don't return the sound
+    assert pick(audio + dash) == ["136+251"]       # 720p picture + sound, not 1080p
+    assert pick(audio + hls) == ["hls-720"]        # a stream with picture and sound already together
+    assert pick(audio + dash[1:]) == ["137+251"]   # only 1080p offered: still a video
+    old = ydl.build_format_selector("bv*[height<=720]+ba/b[height<=720]/bv*+ba/b")
+    assert [f["format_id"] for f in ydl._select_formats(audio, old)] == ["251"]   # the old selector's audio-only result
+
+
+def test_no_picture_falls_back_to_sound_and_says_so(tmp_path, fake_ytdlp, monkeypatch, capsys):
+    import yt_dlp
+
+    class NoVideo(FakeYDL):
+        def extract_info(self, url, download=True):
+            if self.opts["format"] == fetch_url.VIDEO_FORMAT:
+                raise yt_dlp.utils.DownloadError("ERROR: [youtube] abc: Requested format is not available. "
+                                                 "Use --list-formats for a list of available formats")
+            return super().extract_info(url, download)
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", NoVideo)
+    path, title = fetch_url.download("https://youtu.be/abc", tmp_path, start=60, end=150)
+    assert [c["format"] for c in NoVideo.calls] == [fetch_url.VIDEO_FORMAT, fetch_url.AUDIO_FORMAT]
+    assert path.exists() and title == "Famous podcast episode (audio only: the site didn't send the video) (1:00–2:30)"
+    assert "no video formats" in capsys.readouterr().out          # traceable in the Modal logs
+
+
+def test_audio_only_box_still_downloads_only_the_sound(tmp_path, fake_ytdlp):
+    _, title = fetch_url.download("https://youtu.be/abc", tmp_path, audio_only=True)
+    assert len(fake_ytdlp.calls) == 1 and fake_ytdlp.calls[0]["format"] == fetch_url.AUDIO_FORMAT
+    assert "audio only" not in title                               # they asked for it; no note needed
+
+
 def test_blocked_by_youtube_gives_a_clear_message(tmp_path, monkeypatch):
     import yt_dlp
 
