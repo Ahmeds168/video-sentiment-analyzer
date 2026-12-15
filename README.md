@@ -383,7 +383,8 @@ Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of
 3. Add the app settings as GitHub repository secrets too, with these names (the same values as the
    Colab secrets). Each deploy copies them into a Modal secret called `spectra`, so nothing is typed
    into Modal:
-   * `VSA_PASSWORD`: a password for the dashboard. **Required**, because the dashboard link is public.
+   * The Modal dashboard runs **without a password**, so anyone who has its link can open it, run
+     analyses on your GPU credit and see reports. A `VSA_PASSWORD` secret is not copied to Modal.
    * `HF_TOKEN`: a Hugging Face read token (ShieldGemma 2; accept Google's terms first).
    * `VSA_R2_ACCOUNT_ID`, `VSA_R2_ACCESS_KEY_ID`, `VSA_R2_SECRET_ACCESS_KEY`, `VSA_SHARE_BASE_URL`: share
      links and the customer inbox (`VSA_R2_BUCKET` only if you set `R2_BUCKET` in Colab).
@@ -392,7 +393,7 @@ Modal's free Starter plan includes US$30 of compute a month, roughly 35 hours of
    * Optional: `VSA_ENABLE_VERIFY` = `1` for the second check, `VSA_NTFY_TOPIC` for alerts,
      `VSA_AUTO_ANALYZE` = `0` to turn the automatic inbox off.
 
-   The Colab names work as well (`APP_PASSWORD`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   The Colab names work as well (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
    `R2_BUCKET`, `SHARE_BASE_URL`, `PORTAL_URL`, `LICENSE_PROFILE`, `NTFY_TOPIC`); the `VSA_` name wins if both are set.
    To change a setting later, update the GitHub secret and run the workflow again.
 4. GitHub *Actions → Deploy to Modal → Run workflow*. The first build takes longer than before, because it

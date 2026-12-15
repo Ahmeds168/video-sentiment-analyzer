@@ -12,7 +12,8 @@ Deploy (the GitHub workflow .github/workflows/deploy-modal.yml does this on ever
     pip install modal && modal deploy deploy/modal_app.py
 
 One-time setup is in README.md ("Run on Modal"). Settings come from a Modal secret named
-"spectra" holding the same values as the Colab secrets (VSA_PASSWORD, VSA_R2_*, HF_TOKEN, ...).
+"spectra" holding the same values as the Colab secrets (VSA_R2_*, HF_TOKEN, ...). The dashboard
+runs without a password here (the workflow does not copy VSA_PASSWORD).
 """
 from __future__ import annotations
 
