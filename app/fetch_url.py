@@ -21,6 +21,19 @@ SITES = {
     "dailymotion.com", "dai.ly", "vimeo.com",
     "soundcloud.com", "twitch.tv", "rumble.com",
 }
+# Sites that only ever have sound: a link there is analysed as audio without looking for a picture.
+AUDIO_SITES = {"soundcloud.com"}
+YOUTUBE = {"youtube.com", "youtu.be", "youtube-nocookie.com"}
+# Pick a picture up to 720p (good enough for analysis and much smaller than 1080p/4K). There is
+# deliberately no bare "b" at the end: when a site sends no picture at all, yt-dlp's "b" quietly
+# falls back to the sound alone, which is how YouTube links ended up as audio-only reports.
+VIDEO_FORMAT = "bv[height<=720]+ba/b[height<=720]/bv+ba/b[vcodec!=none]"
+AUDIO_FORMAT = "bestaudio/best"
+# With cookies, yt-dlp asks YouTube as a signed-in TV and web player. YouTube now streams the
+# picture to the web player only through its own player (SABR), so those answers can carry the
+# sound and no picture. These players usually still send the picture to a signed-in account.
+YOUTUBE_CLIENTS = ["default", "tv_samsung", "web_safari"]
+NO_VIDEO = "Requested format is not available"
 TIME_RE = re.compile(r"^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$|^(\d{1,6})$")
 
 
@@ -70,6 +83,26 @@ def _fmt(sec: float | None) -> str:
     return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
 
 
+def _host_in(url: str, sites: set[str]) -> bool:
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    return any(host == s or host.endswith("." + s) for s in sites)
+
+
+class _Log:
+    """yt-dlp's warnings in the server log (Modal logs), so a missing picture can be traced."""
+    def debug(self, msg):
+        pass
+
+    def info(self, msg):
+        pass
+
+    def warning(self, msg):
+        print(f"[yt-dlp] {msg}", flush=True)
+
+    def error(self, msg):
+        print(f"[yt-dlp] {msg}", flush=True)
+
+
 def label(title: str, start: float | None, end: float | None) -> str:
     if start is None and end is None:
         return title
@@ -78,26 +111,31 @@ def label(title: str, start: float | None, end: float | None) -> str:
 
 def download(url: str, dest_dir: Path, *, start: float | None = None, end: float | None = None,
              audio_only: bool = False, max_mb: int = 2000, progress=None) -> tuple[Path, str]:
-    """Download the link (or just start–end of it) into dest_dir. Returns (path, title)."""
+    """Download the link (or just start–end of it) into dest_dir. Returns (path, title).
+
+    Unless audio_only, the picture is required. If the site sends none, the sound is downloaded
+    instead and the title says "audio only", so a report never looks like a video and isn't one."""
     import yt_dlp
     from yt_dlp.utils import download_range_func
 
     url = check_url(url)
     dest_dir.mkdir(parents=True, exist_ok=True)
     stem = f"link-{uuid.uuid4().hex}"
+    want_video = not audio_only and not _host_in(url, AUDIO_SITES)
     opts = {
         "outtmpl": str(dest_dir / f"{stem}.%(ext)s"),
         "noplaylist": True,
-        "quiet": True, "no_warnings": True, "noprogress": True,
+        "quiet": True, "noprogress": True,
+        "logger": _Log(),
         "restrictfilenames": True,
         "max_filesize": max_mb * 1024 * 1024,
         "retries": 3, "fragment_retries": 3,
         "socket_timeout": 30,
-        # good enough for analysis and much smaller than 1080p/4K
-        "format": ("bestaudio/best" if audio_only
-                   else "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"),
+        "format": VIDEO_FORMAT if want_video else AUDIO_FORMAT,
         "merge_output_format": "mp4",
     }
+    if _host_in(url, YOUTUBE):
+        opts["extractor_args"] = {"youtube": {"player_client": list(YOUTUBE_CLIENTS)}}
     if audio_only:
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]
     if start is not None or end is not None:
@@ -122,9 +160,23 @@ def download(url: str, dest_dir: Path, *, start: float | None = None, end: float
                          else f"Downloading from the link · {done / 1048576:.0f} MB")
         opts["progress_hooks"] = [hook]
 
+    def fetch(o):
+        with yt_dlp.YoutubeDL(o) as ydl:
+            return ydl.extract_info(url, download=True)
+
+    sound_only = False
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        try:
+            info = fetch(opts)
+        except yt_dlp.utils.DownloadError as exc:
+            if not (want_video and NO_VIDEO in str(exc)):
+                raise
+            # The site sent sound and no picture: analyse the sound rather than fail the job.
+            print(f"[yt-dlp] no video formats for {urlparse(url).hostname}; downloading the audio instead", flush=True)
+            for f in dest_dir.glob(f"{stem}.*"):
+                f.unlink(missing_ok=True)
+            info = fetch({**opts, "format": AUDIO_FORMAT})
+            sound_only = True
     except yt_dlp.utils.DownloadError as exc:
         msg = str(exc).replace("ERROR: ", "")
         if "Sign in to confirm" in msg or "not a bot" in msg:
@@ -144,4 +196,6 @@ def download(url: str, dest_dir: Path, *, start: float | None = None, end: float
     if not files:
         raise LinkError("Nothing was downloaded from that link")
     title = (info.get("title") or "Linked video").strip()[:150]
+    if sound_only:
+        title = f"{title} (audio only: the site didn't send the video)"
     return files[0], label(title, start, end)
