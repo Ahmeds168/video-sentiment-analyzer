@@ -201,7 +201,13 @@ class ShareStore:
                 stage("Converting the media for browsers")
                 with tempfile.TemporaryDirectory() as tmp:
                     out = Path(tmp) / "share.mp4"
-                    ctype = browser_copy(media, out)
+                    # Work from a local copy: on Modal the original sits on a shared volume, and a file
+                    # that ffmpeg holds open makes every volume.reload() fail ("open files preventing
+                    # the operation"), which broke the dashboard while a link was being made.
+                    local = Path(tmp) / f"source{media.suffix.lower()}"
+                    shutil.copyfile(media, local)
+                    ctype = browser_copy(local, out)
+                    local.unlink(missing_ok=True)
                     stage(f"Uploading the {'audio' if ctype.startswith('audio') else 'video'} ({out.stat().st_size / 1048576:.0f} MB)")
                     self.client.upload_file(str(out), self.s.r2_bucket, f"videos/{token}.mp4",
                                             ExtraArgs={"ContentType": ctype})
