@@ -43,6 +43,26 @@ function hideSection(el, hide) {         // the element plus the heading and not
   }
 }
 
+function mediaNote(text, retry) {
+  const n = $("#media-note"); if (!n) return;
+  n.hidden = !text; n.textContent = text || "";
+  if (text && retry) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn ghost small-btn"; b.textContent = "Try again";
+    b.addEventListener("click", retry); n.append(" ", b);
+  }
+}
+function watchPlayer(player) {
+  if (player.dataset.watched) return; player.dataset.watched = "1";
+  player.addEventListener("error", () => {
+    if (!player.getAttribute("src")) return;
+    mediaNote("The video couldn't be loaded (this is usually a connection problem).", () => {
+      mediaNote(""); const t = player.currentTime || 0; player.src = mediaUrl; player.load();
+      player.addEventListener("loadedmetadata", () => { try { player.currentTime = t; } catch {} }, { once: true });
+    });
+  });
+  player.addEventListener("loadeddata", () => mediaNote(""));
+}
+
 function render(r, keep = false) {
   report = r; show("#results");
   const TX = isTranscript(r);
@@ -54,7 +74,9 @@ function render(r, keep = false) {
   if (!keep) window.scrollTo({ top: 0 });
   const o = r.overall, m = r.meta;
   const player = $("#player");
+  mediaNote("");
   if (mediaUrl) {
+    watchPlayer(player);
     if (!keep) { player.src = mediaUrl; player.hidden = false; }
     player.classList.toggle("audio-only", isAudioOnly(m));
     if ($("#attach")) $("#attach").hidden = true;
@@ -62,6 +84,11 @@ function render(r, keep = false) {
     // report opened from a JSON file: keep the card so the original video can be attached
     player.hidden = true; player.removeAttribute("src"); $("#attach").hidden = false;
     player.closest(".media-card").hidden = false;
+  } else if (READ_ONLY) {
+    // a customer link made without the video: say so, instead of leaving them looking for a player
+    player.hidden = true; player.removeAttribute("src");
+    player.closest(".media-card").hidden = false;
+    mediaNote("This link was shared without the video. Ask the person who sent it if you need the recording.");
   } else player.closest(".media-card").hidden = true;
 
   const metaBits = [m.filename && `<span>${esc(m.filename)}</span>`, m.duration && `<span>${fmt(m.duration)}</span>`,
