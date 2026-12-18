@@ -109,6 +109,20 @@ def label(title: str, start: float | None, end: float | None) -> str:
     return f"{title} ({_fmt(start)}–{_fmt(end) if end is not None else 'end'})"
 
 
+def read_cookies(raw: str) -> str:
+    """The cookies secret is plain cookies.txt text, or "gz:" + base64 of the gzipped file (GitHub
+    secrets are limited to 48 KB, which a full cookies file can exceed)."""
+    raw = (raw or "").strip()
+    if raw.startswith("gz:"):
+        import base64, gzip
+        try:
+            return gzip.decompress(base64.b64decode(raw[3:])).decode("utf-8", "replace").strip()
+        except Exception:
+            print("WARNING: YTDLP_COOKIES starts with gz: but could not be decoded", flush=True)
+            return ""
+    return raw
+
+
 def download(url: str, dest_dir: Path, *, start: float | None = None, end: float | None = None,
              audio_only: bool = False, max_mb: int = 2000, progress=None) -> tuple[Path, str]:
     """Download the link (or just start–end of it) into dest_dir. Returns (path, title).
@@ -143,7 +157,7 @@ def download(url: str, dest_dir: Path, *, start: float | None = None, end: float
         opts["force_keyframes_at_cuts"] = True
 
     cookie_file = None
-    cookies = os.environ.get("VSA_YTDLP_COOKIES", "").strip()   # Netscape cookies.txt text, if YouTube blocks the server
+    cookies = read_cookies(os.environ.get("VSA_YTDLP_COOKIES", ""))   # Netscape cookies.txt, if YouTube blocks the server
     if cookies:
         fd, cookie_file = tempfile.mkstemp(suffix=".txt")
         with os.fdopen(fd, "w") as f:

@@ -211,3 +211,12 @@ def test_dashboard_scripts_are_versioned(settings):
     assert r.headers["cache-control"] == "no-cache"
     for name in ("app.js", "report.js", "style.css"):
         assert re.search(rf'/static/{re.escape(name)}\?v=[0-9a-f]{{10}}"', r.text), name
+
+
+def test_cookies_plain_or_gzipped():
+    import base64, gzip
+    from app.fetch_url import read_cookies
+    text = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc"
+    assert read_cookies("  " + text + "\n") == text
+    assert read_cookies("gz:" + base64.b64encode(gzip.compress(text.encode())).decode()) == text
+    assert read_cookies("gz:not-valid") == "" and read_cookies("") == ""

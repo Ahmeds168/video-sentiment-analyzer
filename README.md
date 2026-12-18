@@ -443,6 +443,15 @@ as a `cookies.txt` file (Netscape format, e.g. with a "Get cookies.txt" browser 
 from a spare Google account) and store its text as the secret `VSA_YTDLP_COOKIES` (GitHub secret
 `VSA_YTDLP_COOKIES` or `YTDLP_COOKIES` for Modal; a Colab secret mapped to that variable otherwise).
 
+If GitHub says "Value is too large" (secrets are limited to 48 KB), keep only the YouTube and Google
+lines and compress them; the app accepts the result as the secret value:
+
+```
+grep -E '^#|youtube\.com|google\.com' cookies.txt | gzip -9 | base64 -w0 | sed 's/^/gz:/' > secret.txt
+```
+
+On a Mac use `base64 | tr -d '\n'` instead of `base64 -w0`. Paste the contents of `secret.txt` as the secret.
+
 Unless **Audio only** is ticked, a link is fetched with its video. Signed in with cookies, YouTube sometimes
 sends the server the sound but no picture; Spectra then asks YouTube's TV and Safari players as well, and if
 there is still no picture it analyses the sound and adds "(audio only: the site didn't send the video)" to the
