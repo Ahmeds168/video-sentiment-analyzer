@@ -7,6 +7,7 @@ Word timestamps are kept so segments can be split at speaker changes.
 """
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -103,6 +104,21 @@ def resolve_model_size(size: str, device: str) -> str:
     return "large-v3" if device == "cuda" else "small"
 
 
+# English words that Urdu speakers say all the time. Whisper hears them as Urdu-sounding nonsense
+# (cybersecurity -> "فائبر فیکیورٹی", scope -> "فکوپ") unless the prompt shows it how they are written.
+# Set VSA_TERM_PROMPT=off to disable, or to your own text to replace it.
+TERM_PROMPT = ("ہاں تو بھائی، سائبر سیکیورٹی، اسکوپ، جاب، ایپ، ہیکنگ، ہیکر، کلائنٹ، اے آئی، ایل ایل ایم، "
+               "سافٹ ویئر، ویب سائٹ، لنکڈ اِن، یوٹیوب، انٹرویو، فری لانسنگ، ڈیٹا، کمپنی، پروگرامنگ۔")
+PROMPT_LANGUAGES = {"ur", "pa"}      # Urdu-script output only; Hindi would turn into Devanagari
+
+
+def term_prompt(language: str | None) -> str | None:
+    raw = os.environ.get("VSA_TERM_PROMPT", "").strip()
+    if raw.lower() in ("off", "0", "false", "none") or language not in PROMPT_LANGUAGES:
+        return None
+    return raw or TERM_PROMPT
+
+
 class Transcriber:
     def __init__(self, model_size: str = "auto", device: str = "cpu", beam_size: int = 5):
         self.requested = model_size
@@ -110,6 +126,16 @@ class Transcriber:
         self.device = device
         self.beam_size = beam_size
         self._model = None
+        self._prompt = None
+
+    def _detect_language(self, audio) -> str | None:
+        """Cheap language check on the first 30 s, so the vocabulary prompt can be chosen before decoding."""
+        try:
+            lang, _prob, _all = self.model.detect_language(audio[: 30 * 16000])
+            return lang
+        except Exception as exc:  # older faster-whisper or odd audio: just skip the prompt
+            print(f"Language pre-check skipped: {exc}", flush=True)
+            return None
 
     @property
     def model(self):
@@ -139,7 +165,7 @@ class Transcriber:
         duration = max(1.0, len(audio) / 16000.0)
         started = time.time()
         segments, info = self.model.transcribe(
-            audio, task=task, language=language, beam_size=self.beam_size,
+            audio, task=task, language=language, beam_size=self.beam_size, initial_prompt=self._prompt,
             vad_filter=True, condition_on_previous_text=False, word_timestamps=True)
         segs = []
         for s in segments:   # the generator does the actual decoding
@@ -163,7 +189,7 @@ class Transcriber:
 
     def _decode(self, chunk, task: str, language: str | None):
         segments, info = self.model.transcribe(
-            chunk, task=task, language=language, beam_size=self.beam_size,
+            chunk, task=task, language=language, beam_size=self.beam_size, initial_prompt=self._prompt,
             vad_filter=False, condition_on_previous_text=False, word_timestamps=True)
         out = []
         for s in segments:
@@ -251,6 +277,7 @@ class Transcriber:
         if sr != SAMPLE_RATE:
             raise RuntimeError(f"Expected {SAMPLE_RATE} Hz audio, got {sr} Hz")
         report = progress or (lambda f, stage: None)
+        self._prompt = term_prompt(language or self._detect_language(audio))
         two_pass = translate   # we only know the language after the first pass; assume two passes
         first_share = 0.5 if two_pass else 1.0
         original, info = self._run(audio, "transcribe", language=language or None,
