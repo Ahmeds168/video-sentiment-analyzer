@@ -1,8 +1,8 @@
 // Home page personalisation. Shows each visitor the headline and "who it's for" card that fit them,
 // chosen by a ?for= link or by the type of video they picked before. Everything stays in the
-// visitor's own browser (localStorage); nothing about the choice is sent to a server.
+// visitor's own browser (localStorage), and only after they accept; nothing is sent to a server.
 (function () {
-  var KEY = "spectra_interest";
+  var KEY = "spectra_interest", CONSENT = "spectra_consent";
   var SEGMENTS = [
     { id: "newsroom", label: "journalists and fact-checkers", params: ["newsroom", "journalist", "journalism", "factcheck", "fact-check", "media"], genres: ["commentary", "speech", "interview", "debate"],
       h1: "Find any quote in hours of Urdu footage, with the exact timestamp",
@@ -26,22 +26,10 @@
   }
   function byId(id) { for (var i = 0; i < SEGMENTS.length; i++) if (SEGMENTS[i].id === id) return SEGMENTS[i]; return null; }
 
-  var store = load();
+  function consent() { try { return localStorage.getItem(CONSENT); } catch (e) { return null; } }
+  function setConsent(v) { try { localStorage.setItem(CONSENT, v); } catch (e) {} }
   var want = (new URLSearchParams(location.search).get("for") || "").toLowerCase();
-  if (want) {
-    store.pinned = null;
-    SEGMENTS.forEach(function (s) { if (s.params.indexOf(want) !== -1) store.pinned = s.id; });
-    if (want === "all" || want === "none") store.pinned = "none";
-    save(store);
-  }
-
-  // The type of video the visitor picks in the upload form is a signal of who they are.
-  document.addEventListener("change", function (e) {
-    if (!e.target || e.target.id !== "genre") return;
-    var s = load();
-    SEGMENTS.forEach(function (seg) { if (seg.genres.indexOf(e.target.value) !== -1) s.scores[seg.id] = (s.scores[seg.id] || 0) + 1; });
-    save(s);
-  });
+  var store = { scores: {} };
 
   function pick() {
     if (store.pinned === "none") return null;
@@ -62,14 +50,46 @@
     if (!bar) return;
     bar.querySelector("span").textContent = "Showing what matters for " + seg.label + ".";
     bar.hidden = false;
-    document.getElementById("pz-reset").addEventListener("click", function () {
+    document.getElementById("pz-reset").onclick = function () {
       var s = load(); s.pinned = "none"; save(s);
       event("personalised_reset", { segment: seg.id });
       var u = new URL(location.href); u.searchParams.delete("for"); location.href = u.pathname + u.search + u.hash;
-    });
+    };
+    document.getElementById("pz-off").onclick = function () {
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      setConsent("no");
+      var u = new URL(location.href); u.searchParams.delete("for"); location.href = u.pathname + u.search + u.hash;
+    };
     event("personalised_view", { segment: seg.id, source: want ? "link" : (store.pinned ? "saved" : "learned") });
   }
 
-  function run() { var seg = pick(); if (seg) apply(seg); }
+  function personalise() {
+    store = load();
+    if (want) {
+      store.pinned = null;
+      SEGMENTS.forEach(function (s) { if (s.params.indexOf(want) !== -1) store.pinned = s.id; });
+      if (want === "all" || want === "none") store.pinned = "none";
+      save(store);
+    }
+    // The type of video picked in the upload form is a signal of who the visitor is.
+    document.addEventListener("change", function (e) {
+      if (!e.target || e.target.id !== "genre") return;
+      var s = load();
+      SEGMENTS.forEach(function (seg) { if (seg.genres.indexOf(e.target.value) !== -1) s.scores[seg.id] = (s.scores[seg.id] || 0) + 1; });
+      save(s);
+    });
+    var seg = pick(); if (seg) apply(seg);
+  }
+
+  function run() {
+    var c = consent();
+    if (c === "yes") return personalise();
+    if (c === "no") return;
+    var box = document.getElementById("pz-consent");   // no choice yet: ask, store nothing until they accept
+    if (!box) return;
+    box.hidden = false;
+    document.getElementById("pz-accept").onclick = function () { setConsent("yes"); box.hidden = true; personalise(); };
+    document.getElementById("pz-decline").onclick = function () { setConsent("no"); box.hidden = true; };
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();

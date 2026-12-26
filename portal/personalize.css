@@ -3,3 +3,4 @@
 .pz-bar[hidden] { display: none; }
 .pz-bar .link-btn { font-size: 14px; }
 .who-grid > .pz-match { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pz-actions { display: inline-flex; gap: 8px; }
