@@ -1,0 +1,5 @@
+.pz-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.pz-bar[hidden] { display: none; }
+.pz-bar .link-btn { font-size: 14px; }
+.who-grid > .pz-match { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }

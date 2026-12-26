@@ -30,7 +30,9 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/upload.css">
   <link rel="stylesheet" href="/legal.css">
+  <link rel="stylesheet" href="/personalize.css">
   <script src="/ping.js" defer></script>
+  <script src="/personalize.js" defer></script>
   <script src="/upload.js" defer></script>
   <script src="/_vercel/insights/script.js" defer></script>
 </head>
@@ -46,9 +48,10 @@
 </div></header>
 
 <main class="wrap">
+  <div id="pz-bar" class="pz-bar" hidden><span></span> <button type="button" class="link-btn" id="pz-reset">Show the standard page</button></div>
   <section id="upload" class="card hero">
-    <h1>Know what was said in the video before you publish or sponsor it</h1>
-    <p class="usp">Spectra is AI-powered Urdu video intelligence and brand safety. It transcribes Urdu, Hindi and Punjabi video, labels who said what, and flags harmful or controversial statements with the exact timestamp and context, then a person checks the report.</p>
+    <h1 id="hero-h">Know what was said in the video before you publish or sponsor it</h1>
+    <p class="usp" id="hero-usp">Spectra is AI-powered Urdu video intelligence and brand safety. It transcribes Urdu, Hindi and Punjabi video, labels who said what, and flags harmful or controversial statements with the exact timestamp and context, then a person checks the report.</p>
     <ul class="price-strip" aria-label="Prices">
       <li><strong>Try 3 minutes free</strong></li>
       <li>Transcripts from <strong>$1 a minute</strong></li>
@@ -174,10 +177,10 @@
   <section id="who" class="card info" aria-labelledby="who-h">
     <h2 id="who-h">Who it's for</h2>
     <div class="who-grid">
-      <div><h3>Journalists and fact-checkers</h3><p>Find any quote in hours of Urdu footage in seconds, with the exact timestamp.</p></div>
-      <div><h3>YouTubers and podcasters</h3><p>Your Urdu or Punjabi episode as a searchable English transcript, ready for subtitles and clips.</p></div>
-      <div><h3>PR, influencer and brand-safety teams</h3><p>Review a creator or spokesperson's Urdu video for reputational risk before you sponsor or publish it.</p></div>
-      <div><h3>Teams and HR</h3><p>Find who agreed to what in a recorded Zoom meeting, even when it switches between Urdu and English.</p></div>
+      <div data-seg="newsroom"><h3>Journalists and fact-checkers</h3><p>Find any quote in hours of Urdu footage in seconds, with the exact timestamp.</p></div>
+      <div data-seg="creator"><h3>YouTubers and podcasters</h3><p>Your Urdu or Punjabi episode as a searchable English transcript, ready for subtitles and clips.</p></div>
+      <div data-seg="pr"><h3>PR, influencer and brand-safety teams</h3><p>Review a creator or spokesperson's Urdu video for reputational risk before you sponsor or publish it.</p></div>
+      <div data-seg="teams"><h3>Teams and HR</h3><p>Find who agreed to what in a recorded Zoom meeting, even when it switches between Urdu and English.</p></div>
     </div>
   </section>
   <section id="about" class="card info" aria-labelledby="about-h">
